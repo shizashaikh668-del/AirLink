@@ -30,7 +30,7 @@ jobs:
       - name: Install Packages & Build APK
         run: |
           flutter pub get
-          flutter build apk --release --android-skip-build-dependency-validation
+          flutter build apk --release --verbose --android-skip-build-dependency-validation
 
       - name: Upload AirLink APK
         uses: actions/upload-artifact@v4
