@@ -1,0 +1,32 @@
+﻿name: airlink
+description: AirLink - Offline & Online P2P File Sharing, Messaging and Calling App
+publish_to: 'none'
+version: 1.0.0+1
+
+environment:
+  sdk: '>=3.0.0 <4.0.0'
+
+dependencies:
+  flutter:
+    sdk: flutter
+  flutter_p2p_connection: ^2.0.1
+  permission_handler: ^11.3.1
+  file_picker: ^8.0.0
+  shared_preferences: ^2.2.3
+  flutter_sound: ^9.2.13
+  google_fonts: ^6.2.1
+  flutter_svg: ^2.6.0
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^3.0.0
+
+flutter:
+  uses-material-design: true
+  assets:
+    - assets/icons/nav/
+    - assets/icons/actions/
+    - assets/icons/categories/
+
+

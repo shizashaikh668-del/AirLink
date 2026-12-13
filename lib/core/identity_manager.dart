@@ -1,0 +1,78 @@
+﻿import 'dart:convert';
+import 'dart:math';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'app_constants.dart';
+
+class IdentityManager {
+  IdentityManager._();
+
+  static const String _keyAirLinkId = 'airlink_unique_id';
+  static const String _keyDeviceName = 'airlink_device_name';
+  static const String _keyRoomPin = 'airlink_room_pin';
+  static const String _keyAutoReconnect = 'airlink_auto_reconnect';
+
+  static String _cachedId = '';
+  static String _cachedName = 'Android Phone';
+  static String _cachedPin = '';
+  static bool _autoReconnect = true;
+
+  static String get airLinkId => _cachedId;
+  static String get deviceName => _cachedName;
+  static String get roomPin => _cachedPin;
+  static bool get autoReconnect => _autoReconnect;
+
+  /// Initialize or load permanent AirLink ID on app startup
+  static Future<void> init() async {
+    final prefs = await SharedPreferences.getInstance();
+    String? savedId = prefs.getString(_keyAirLinkId);
+
+    if (savedId == null || savedId.isEmpty) {
+      savedId = _generateUniqueId();
+      await prefs.setString(_keyAirLinkId, savedId);
+    }
+
+    _cachedId = savedId;
+    _cachedName = prefs.getString(_keyDeviceName) ?? 'Android Phone';
+    _cachedPin = prefs.getString(_keyRoomPin) ?? '';
+    _autoReconnect = prefs.getBool(_keyAutoReconnect) ?? true;
+  }
+
+  static String _generateUniqueId() {
+    final rand = Random.secure();
+    final digits = (1000 + rand.nextInt(9000)).toString();
+    const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+    final suffix = List.generate(3, (_) => chars[rand.nextInt(chars.length)]).join();
+    return '${AppConstants.idPrefix}-$digits-$suffix';
+  }
+
+  static Future<void> setDeviceName(String name) async {
+    final trimmed = name.trim();
+    if (trimmed.isEmpty) return;
+    _cachedName = trimmed;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_keyDeviceName, trimmed);
+  }
+
+  static Future<void> setRoomPin(String pin) async {
+    _cachedPin = pin.trim();
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_keyRoomPin, _cachedPin);
+  }
+
+  static Future<void> setAutoReconnect(bool enabled) async {
+    _autoReconnect = enabled;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_keyAutoReconnect, enabled);
+  }
+
+  /// Generates QR code payload for 2-second pairing
+  static String buildQrPayload({String? localIp}) {
+    return jsonEncode({
+      'app': AppConstants.appName,
+      'id': _cachedId,
+      'name': _cachedName,
+      'ip': localIp ?? '',
+      'pinRequired': _cachedPin.isNotEmpty,
+    });
+  }
+}
