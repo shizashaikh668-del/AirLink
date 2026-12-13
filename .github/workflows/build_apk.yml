@@ -1,4 +1,4 @@
-﻿name: Build AirLink APK
+﻿name: Build AirLink Android APK
 
 on:
   push:
@@ -21,33 +21,24 @@ jobs:
       - name: Setup Flutter
         uses: subosito/flutter-action@v2
         with:
-          flutter-version: '3.24.0'
           channel: 'stable'
 
-      - name: Initialize Android & Configure Permissions
+      - name: Initialize Android & Patch Kotlin / SDK Versions
         run: |
-          flutter create . --project-name airlink --org com.sajid.airlink
-          python3 -c '
-          p = "android/app/src/main/AndroidManifest.xml"
-          txt = open(p).read()
-          perms = """
-              <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
-              <uses-permission android:name="android.permission.CHANGE_WIFI_STATE" />
-              <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
-              <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
-              <uses-permission android:name="android.permission.NEARBY_WIFI_DEVICES" android:usesPermissionFlags="neverForLocation" />
-              <uses-permission android:name="android.permission.INTERNET" />
-              <uses-permission android:name="android.permission.RECORD_AUDIO" />
-              <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
-              <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" />
-              <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" />
-              <uses-permission android:name="android.permission.READ_MEDIA_VIDEO" />
-              <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
-          """
-          txt = txt.replace("<application", perms + "\n    <application")
-          txt = txt.replace("android:label=\"airlink\"", "android:label=\"AirLink\"")
-          open(p, "w").write(txt)
-          '
+          flutter create --org com.sajid.airlink --project-name airlink .
+          if [ -f android/settings.gradle ]; then
+            sed -i 's/id "org.jetbrains.kotlin.android" version "[^"]*"/id "org.jetbrains.kotlin.android" version "2.1.0"/g' android/settings.gradle
+          fi
+          if [ -f android/settings.gradle.kts ]; then
+            sed -i 's/id("org.jetbrains.kotlin.android") version "[^"]*"/id("org.jetbrains.kotlin.android") version "2.1.0"/g' android/settings.gradle.kts
+          fi
+          if [ -f android/app/build.gradle ]; then
+            sed -i 's/minSdk = flutter.minSdkVersion/minSdk = 24/g' android/app/build.gradle
+            sed -i 's/minSdkVersion flutter.minSdkVersion/minSdkVersion 24/g' android/app/build.gradle
+          fi
+          if [ -f android/app/build.gradle.kts ]; then
+            sed -i 's/minSdk = flutter.minSdkVersion/minSdk = 24/g' android/app/build.gradle.kts
+          fi
 
       - name: Install Packages & Build APK
         run: |
@@ -57,5 +48,5 @@ jobs:
       - name: Upload AirLink APK
         uses: actions/upload-artifact@v4
         with:
-          name: AirLink-v1-Release
+          name: AirLink-release-apk
           path: build/app/outputs/flutter-apk/app-release.apk
