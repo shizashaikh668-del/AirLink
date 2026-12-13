@@ -9,7 +9,7 @@ environment:
 dependencies:
   flutter:
     sdk: flutter
-  flutter_p2p_connection: ^2.0.1
+  flutter_p2p_connection: ^3.0.3
   permission_handler: ^11.3.1
   file_picker: ^8.0.0
   shared_preferences: ^2.2.3
