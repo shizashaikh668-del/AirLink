@@ -99,7 +99,7 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
             ),
             const SizedBox(height: 16),
             Text(
-              '${peer.name} • ${peer.airId}',
+              '${peer.name} â€¢ ${peer.airId}',
               style: const TextStyle(
                 fontSize: 16,
                 fontWeight: FontWeight.w700,
@@ -108,7 +108,7 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
             ),
             const SizedBox(height: 4),
             const Text(
-              'Offline Wi-Fi Direct Peer • Ready',
+              'Offline Wi-Fi Direct Peer â€¢ Ready',
               style: TextStyle(fontSize: 12, color: AppTheme.statusGreen),
             ),
             const SizedBox(height: 18),
@@ -222,7 +222,7 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
               Expanded(
                 child: _TopActionPill(
                   icon: Icons.groups_rounded,
-                  label: 'Group Room (2–10)',
+                  label: 'Group Room (2â€“10)',
                   onTap: () => widget.onSwitchTab(1),
                 ),
               ),
@@ -449,7 +449,7 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
                                       border: Border.all(color: AppTheme.cardBorder),
                                     ),
                                     child: const Text(
-                                      'Connect • Chat • Call',
+                                      'Connect â€¢ Chat â€¢ Call',
                                       style: TextStyle(
                                         fontSize: 9.5,
                                         fontWeight: FontWeight.w600,
@@ -468,7 +468,7 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
                                 borderRadius: BorderRadius.circular(8),
                               ),
                               child: Text(
-                                '${peer.name} • ${peer.airId}',
+                                '${peer.name} â€¢ ${peer.airId}',
                                 style: const TextStyle(
                                   fontSize: 9.5,
                                   fontWeight: FontWeight.w600,
