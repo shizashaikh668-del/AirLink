@@ -99,7 +99,7 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
             ),
             const SizedBox(height: 16),
             Text(
-              '${peer.name} â€¢ ${peer.airId}',
+              '${peer.name} Ã¢â‚¬Â¢ ${peer.airId}',
               style: const TextStyle(
                 fontSize: 16,
                 fontWeight: FontWeight.w700,
@@ -108,7 +108,7 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
             ),
             const SizedBox(height: 4),
             const Text(
-              'Offline Wi-Fi Direct Peer â€¢ Ready',
+              'Offline Wi-Fi Direct Peer Ã¢â‚¬Â¢ Ready',
               style: TextStyle(fontSize: 12, color: AppTheme.statusGreen),
             ),
             const SizedBox(height: 18),
@@ -222,7 +222,7 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
               Expanded(
                 child: _TopActionPill(
                   icon: Icons.groups_rounded,
-                  label: 'Group Room (2â€“10)',
+                  label: 'Group Room (2Ã¢â‚¬â€œ10)',
                   onTap: () => widget.onSwitchTab(1),
                 ),
               ),
@@ -449,7 +449,7 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
                                       border: Border.all(color: AppTheme.cardBorder),
                                     ),
                                     child: const Text(
-                                      'Connect â€¢ Chat â€¢ Call',
+                                      'Connect Ã¢â‚¬Â¢ Chat Ã¢â‚¬Â¢ Call',
                                       style: TextStyle(
                                         fontSize: 9.5,
                                         fontWeight: FontWeight.w600,
@@ -468,7 +468,7 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
                                 borderRadius: BorderRadius.circular(8),
                               ),
                               child: Text(
-                                '${peer.name} â€¢ ${peer.airId}',
+                                '${peer.name} Ã¢â‚¬Â¢ ${peer.airId}',
                                 style: const TextStyle(
                                   fontSize: 9.5,
                                   fontWeight: FontWeight.w600,
@@ -533,10 +533,7 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
             decoration: AppTheme.cardDecoration(radius: 16),
             child: Row(
               children: [
-                CircleAvatar(
-                  radius: 20,
-                  backgroundColor: const Color(0x1F0D6EFD),
-                  child: const Text(
+                const CircleAvatar(radius: 20, backgroundColor: Color(0x1F0D6EFD), child: Text(
                     'SJ',
                     style: TextStyle(
                       fontSize: 13,
