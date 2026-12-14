@@ -110,6 +110,12 @@
       "languageVersion": "3.5"
     },
     {
+      "name": "flutter_pcm_sound",
+      "rootUri": "file:///C:/Users/mdsaj/AppData/Local/Pub/Cache/hosted/pub.dev/flutter_pcm_sound-3.3.3",
+      "packageUri": "lib/",
+      "languageVersion": "2.15"
+    },
+    {
       "name": "flutter_plugin_android_lifecycle",
       "rootUri": "file:///C:/Users/mdsaj/AppData/Local/Pub/Cache/hosted/pub.dev/flutter_plugin_android_lifecycle-2.0.35",
       "packageUri": "lib/",
@@ -350,10 +356,52 @@
       "languageVersion": "3.4"
     },
     {
+      "name": "record",
+      "rootUri": "file:///C:/Users/mdsaj/AppData/Local/Pub/Cache/hosted/pub.dev/record-7.2.0",
+      "packageUri": "lib/",
+      "languageVersion": "3.12"
+    },
+    {
+      "name": "record_android",
+      "rootUri": "file:///C:/Users/mdsaj/AppData/Local/Pub/Cache/hosted/pub.dev/record_android-2.3.0",
+      "packageUri": "lib/",
+      "languageVersion": "3.12"
+    },
+    {
+      "name": "record_darwin",
+      "rootUri": "file:///C:/Users/mdsaj/AppData/Local/Pub/Cache/hosted/pub.dev/record_darwin-2.0.0",
+      "packageUri": "lib/",
+      "languageVersion": "3.12"
+    },
+    {
+      "name": "record_linux",
+      "rootUri": "file:///C:/Users/mdsaj/AppData/Local/Pub/Cache/hosted/pub.dev/record_linux-2.2.0",
+      "packageUri": "lib/",
+      "languageVersion": "3.12"
+    },
+    {
+      "name": "record_platform_interface",
+      "rootUri": "file:///C:/Users/mdsaj/AppData/Local/Pub/Cache/hosted/pub.dev/record_platform_interface-2.2.0",
+      "packageUri": "lib/",
+      "languageVersion": "3.12"
+    },
+    {
       "name": "record_use",
       "rootUri": "file:///C:/Users/mdsaj/AppData/Local/Pub/Cache/hosted/pub.dev/record_use-0.6.0",
       "packageUri": "lib/",
       "languageVersion": "3.10"
+    },
+    {
+      "name": "record_web",
+      "rootUri": "file:///C:/Users/mdsaj/AppData/Local/Pub/Cache/hosted/pub.dev/record_web-2.2.0",
+      "packageUri": "lib/",
+      "languageVersion": "3.12"
+    },
+    {
+      "name": "record_windows",
+      "rootUri": "file:///C:/Users/mdsaj/AppData/Local/Pub/Cache/hosted/pub.dev/record_windows-2.4.0",
+      "packageUri": "lib/",
+      "languageVersion": "3.12"
     },
     {
       "name": "shared_preferences",

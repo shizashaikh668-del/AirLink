@@ -3,11 +3,15 @@ import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_p2p_connection/flutter_p2p_connection.dart';
+import 'package:flutter_pcm_sound/flutter_pcm_sound.dart';
 import 'package:permission_handler/permission_handler.dart';
+import 'package:record/record.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../../core/identity_manager.dart';
 import '../../models/chat_message.dart';
 import '../../models/transfer_record.dart';
+
+enum OfflineCallState { idle, outgoingRinging, incomingRinging, connected }
 
 class ActiveTransferTask {
   final String id;
@@ -35,6 +39,7 @@ class P2PService extends ChangeNotifier {
 
   static const String _historyPrefsKey = 'airlink_transfer_history_v1';
   static const String _chatPrefsKey = 'airlink_chat_history_v1';
+  static const int _sampleRate = 16000;
 
   FlutterP2pHost? _host;
   FlutterP2pClient? _client;
@@ -55,6 +60,16 @@ class P2PService extends ChangeNotifier {
   final List<ChatMessage> _chatMessages = [];
   final Set<String> _handledIncomingFileIds = {};
   final Set<String> _seenMessageIds = {};
+
+  // Voice Call State (Phase 4)
+  OfflineCallState _callState = OfflineCallState.idle;
+  String _callPeerName = '';
+  bool _isMicMuted = false;
+  int _callSeconds = 0;
+  Timer? _callTimer;
+  AudioRecorder? _recorder;
+  StreamSubscription<Uint8List>? _micSub;
+  bool _pcmInitialized = false;
 
   StreamSubscription<List<BleDiscoveredDevice>>? _scanSub;
   StreamSubscription<List<P2pClientInfo>>? _hostClientsSub;
@@ -79,8 +94,12 @@ class P2PService extends ChangeNotifier {
   List<ActiveTransferTask> get activeTasks => List.unmodifiable(_activeTasks);
   List<TransferRecord> get transferHistory => List.unmodifiable(_history);
   List<ChatMessage> get chatMessages => List.unmodifiable(_chatMessages);
-
   int get roomMemberCount => isConnected ? (_groupClients.length + 1) : 1;
+
+  OfflineCallState get callState => _callState;
+  String get callPeerName => _callPeerName;
+  bool get isMicMuted => _isMicMuted;
+  int get callSeconds => _callSeconds;
 
   String get _advertisedLabel =>
       '${IdentityManager.deviceName} (${IdentityManager.airLinkId})';
@@ -296,6 +315,7 @@ class P2PService extends ChangeNotifier {
   }
 
   Future<void> stopHosting() async {
+    await _endCallInternal(sendSignal: false);
     await _hostClientsSub?.cancel();
     _hostClientsSub = null;
     await _incomingFilesSub?.cancel();
@@ -342,12 +362,19 @@ class P2PService extends ChangeNotifier {
     }
   }
 
+  Future<void> _sendRawPacket(String payload) async {
+    if (_isHosting && _host != null) {
+      await _host!.broadcastText(payload);
+    } else if (_client != null && _client!.isConnected) {
+      await _client!.broadcastText(payload);
+    }
+  }
+
   void _attachSessionListeners({required bool isHostMode}) {
     _incomingFilesSub?.cancel();
     _outgoingFilesSub?.cancel();
     _incomingTextSub?.cancel();
 
-    // 1. Incoming files auto-download
     final incomingStream = isHostMode
         ? _host!.streamReceivedFilesInfo()
         : _client!.streamReceivedFilesInfo();
@@ -362,7 +389,6 @@ class P2PService extends ChangeNotifier {
       }
     });
 
-    // 2. Outgoing files progress
     final outgoingStream = isHostMode
         ? _host!.streamSentFilesInfo()
         : _client!.streamSentFilesInfo();
@@ -385,7 +411,6 @@ class P2PService extends ChangeNotifier {
       if (changed) notifyListeners();
     });
 
-    // 3. Incoming real-time offline chat messages (+ Group Room relay if Host)
     final textStream = isHostMode
         ? _host!.streamReceivedTexts()
         : _client!.streamReceivedTexts();
@@ -401,53 +426,210 @@ class P2PService extends ChangeNotifier {
   }) async {
     try {
       final decoded = jsonDecode(rawText);
-      if (decoded is Map<String, dynamic> && decoded['type'] == 'airlink_chat') {
-        final msgId = decoded['id'] as String? ?? '';
-        if (msgId.isEmpty || _seenMessageIds.contains(msgId)) return;
-        _seenMessageIds.add(msgId);
-
+      if (decoded is Map<String, dynamic>) {
+        final type = decoded['type'] as String? ?? '';
         final senderAirId = decoded['senderAirId'] as String? ?? '';
         if (senderAirId == IdentityManager.airLinkId) return;
 
-        final msg = ChatMessage(
-          id: msgId,
-          senderName: decoded['senderName'] as String? ?? 'Offline Peer',
-          senderAirId: senderAirId,
-          text: decoded['text'] as String? ?? '',
-          timestamp: DateTime.tryParse(decoded['timestamp'] as String? ?? '') ??
-              DateTime.now(),
-          isMe: false,
-        );
-
-        _chatMessages.add(msg);
-        notifyListeners();
-        await _persistChats();
-
-        // If we are Group Host with >1 clients, relay message to other room members
-        if (isHostMode && _host != null && _groupClients.length > 1) {
-          await _host!.broadcastText(rawText);
+        // --- Voice Call Signaling & Audio Frames (Phase 4) ---
+        if (type == 'airlink_call_offer') {
+          if (_callState == OfflineCallState.idle) {
+            _callState = OfflineCallState.incomingRinging;
+            _callPeerName = decoded['senderName'] as String? ?? 'Offline Peer';
+            notifyListeners();
+          }
+          return;
         }
-        return;
+        if (type == 'airlink_call_accept') {
+          if (_callState == OfflineCallState.outgoingRinging) {
+            await _startActiveAudioSession();
+          }
+          return;
+        }
+        if (type == 'airlink_call_end') {
+          await _endCallInternal(sendSignal: false);
+          return;
+        }
+        if (type == 'airlink_call_audio') {
+          if (_callState == OfflineCallState.connected) {
+            final b64 = decoded['pcm'] as String? ?? '';
+            if (b64.isNotEmpty) {
+              await _playIncomingPcmChunk(base64Decode(b64));
+            }
+          }
+          return;
+        }
+
+        // --- Offline Text Chat Messages (Phase 3) ---
+        if (type == 'airlink_chat') {
+          final msgId = decoded['id'] as String? ?? '';
+          if (msgId.isEmpty || _seenMessageIds.contains(msgId)) return;
+          _seenMessageIds.add(msgId);
+
+          final msg = ChatMessage(
+            id: msgId,
+            senderName: decoded['senderName'] as String? ?? 'Offline Peer',
+            senderAirId: senderAirId,
+            text: decoded['text'] as String? ?? '',
+            timestamp: DateTime.tryParse(decoded['timestamp'] as String? ?? '') ??
+                DateTime.now(),
+            isMe: false,
+          );
+
+          _chatMessages.add(msg);
+          notifyListeners();
+          await _persistChats();
+
+          if (isHostMode && _host != null && _groupClients.length > 1) {
+            await _host!.broadcastText(rawText);
+          }
+          return;
+        }
       }
-    } catch (_) {
-      // Fallback for plain string messages
+    } catch (_) {}
+  }
+
+  // --- Phase 4: Offline Voice Call Methods ---
+
+  Future<bool> startVoiceCall() async {
+    if (!isConnected || _callState != OfflineCallState.idle) return false;
+    final micStatus = await Permission.microphone.request();
+    if (!micStatus.isGranted) {
+      _statusMessage = 'Microphone permission required for voice call';
+      notifyListeners();
+      return false;
     }
 
-    final fallbackId = 'txt_${DateTime.now().microsecondsSinceEpoch}';
-    _seenMessageIds.add(fallbackId);
-    _chatMessages.add(
-      ChatMessage(
-        id: fallbackId,
-        senderName: _connectedPeerName ?? 'Offline Peer',
-        senderAirId: '',
-        text: rawText,
-        timestamp: DateTime.now(),
-        isMe: false,
-      ),
-    );
+    _callState = OfflineCallState.outgoingRinging;
+    _callPeerName = _connectedPeerName ?? 'Offline Peer';
+    _isMicMuted = false;
+    _callSeconds = 0;
     notifyListeners();
-    await _persistChats();
+
+    await _sendRawPacket(jsonEncode({
+      'type': 'airlink_call_offer',
+      'senderName': IdentityManager.deviceName,
+      'senderAirId': IdentityManager.airLinkId,
+    }));
+    return true;
   }
+
+  Future<void> acceptIncomingCall() async {
+    if (_callState != OfflineCallState.incomingRinging) return;
+    final micStatus = await Permission.microphone.request();
+    if (!micStatus.isGranted) {
+      await endVoiceCall();
+      return;
+    }
+
+    await _sendRawPacket(jsonEncode({
+      'type': 'airlink_call_accept',
+      'senderName': IdentityManager.deviceName,
+      'senderAirId': IdentityManager.airLinkId,
+    }));
+
+    await _startActiveAudioSession();
+  }
+
+  Future<void> endVoiceCall() async {
+    await _endCallInternal(sendSignal: true);
+  }
+
+  void toggleMuteMic() {
+    _isMicMuted = !_isMicMuted;
+    notifyListeners();
+  }
+
+  Future<void> _startActiveAudioSession() async {
+    _callState = OfflineCallState.connected;
+    _callSeconds = 0;
+    notifyListeners();
+
+    _callTimer?.cancel();
+    _callTimer = Timer.periodic(const Duration(seconds: 1), (_) {
+      _callSeconds++;
+      notifyListeners();
+    });
+
+    try {
+      if (!_pcmInitialized) {
+        await FlutterPcmSound.setup(
+          sampleRate: _sampleRate,
+          channelCount: 1,
+        );
+        await FlutterPcmSound.setFeedThreshold(_sampleRate ~/ 10);
+        _pcmInitialized = true;
+      }
+
+      _recorder ??= AudioRecorder();
+      if (await _recorder!.hasPermission()) {
+        final stream = await _recorder!.startStream(
+          const RecordConfig(
+            encoder: AudioEncoder.pcm16bits,
+            sampleRate: _sampleRate,
+            numChannels: 1,
+          ),
+        );
+
+        await _micSub?.cancel();
+        _micSub = stream.listen((Uint8List chunk) {
+          if (_callState == OfflineCallState.connected &&
+              !_isMicMuted &&
+              chunk.isNotEmpty) {
+            _sendRawPacket(jsonEncode({
+              'type': 'airlink_call_audio',
+              'senderAirId': IdentityManager.airLinkId,
+              'pcm': base64Encode(chunk),
+            }));
+          }
+        });
+      }
+    } catch (e) {
+      debugPrint('P2PService audio session error: $e');
+    }
+  }
+
+  Future<void> _playIncomingPcmChunk(Uint8List bytes) async {
+    try {
+      if (!_pcmInitialized) {
+        await FlutterPcmSound.setup(
+          sampleRate: _sampleRate,
+          channelCount: 1,
+        );
+        _pcmInitialized = true;
+      }
+      final samples = bytes.buffer.asInt16List(
+        bytes.offsetInBytes,
+        bytes.lengthInBytes ~/ 2,
+      );
+      await FlutterPcmSound.feed(PcmArrayInt16.fromList(samples));
+    } catch (_) {}
+  }
+
+  Future<void> _endCallInternal({required bool sendSignal}) async {
+    if (sendSignal && _callState != OfflineCallState.idle) {
+      await _sendRawPacket(jsonEncode({
+        'type': 'airlink_call_end',
+        'senderAirId': IdentityManager.airLinkId,
+      })).catchError((_) {});
+    }
+
+    _callTimer?.cancel();
+    _callTimer = null;
+    await _micSub?.cancel();
+    _micSub = null;
+    try {
+      await _recorder?.stop();
+    } catch (_) {}
+
+    _callState = OfflineCallState.idle;
+    _callPeerName = '';
+    _callSeconds = 0;
+    _isMicMuted = false;
+    notifyListeners();
+  }
+
+  // --- Phase 3: Chat Send ---
 
   Future<bool> sendChatMessage(String text) async {
     final trimmed = text.trim();
@@ -467,14 +649,7 @@ class P2PService extends ChangeNotifier {
     });
 
     try {
-      if (_isHosting && _host != null) {
-        await _host!.broadcastText(payload);
-      } else if (_client != null) {
-        await _client!.broadcastText(payload);
-      } else {
-        return false;
-      }
-
+      await _sendRawPacket(payload);
       _seenMessageIds.add(msgId);
       _chatMessages.add(
         ChatMessage(
@@ -494,6 +669,8 @@ class P2PService extends ChangeNotifier {
       return false;
     }
   }
+
+  // --- Phase 2: File Transfer ---
 
   Future<String> _resolveSaveDirectory() async {
     const publicDownloads = '/storage/emulated/0/Download/AirLink';
@@ -636,6 +813,7 @@ class P2PService extends ChangeNotifier {
   }
 
   Future<void> disconnectAll() async {
+    await _endCallInternal(sendSignal: false);
     await _clientListSub?.cancel();
     _clientListSub = null;
     await _incomingFilesSub?.cancel();

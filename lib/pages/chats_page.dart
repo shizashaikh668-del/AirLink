@@ -79,7 +79,23 @@ class _ChatsPageState extends State<ChatsPage> {
     return Scaffold(
       appBar: AirLinkTopBar(
         title: 'Offline Chat',
-        actions: [
+                actions: [
+          IconButton(
+            onPressed: () async {
+              if (!_p2p.isConnected) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(
+                    content: Text('Connect to a peer on Home Radar first!'),
+                    backgroundColor: AppTheme.surfaceElevated,
+                  ),
+                );
+                return;
+              }
+              await _p2p.startVoiceCall();
+            },
+            icon: const Icon(Icons.call_rounded, color: AppTheme.statusGreen, size: 21),
+            tooltip: 'Offline Voice Call',
+          ),
           if (messages.isNotEmpty)
             IconButton(
               onPressed: () => _p2p.clearChats(),
@@ -124,7 +140,7 @@ class _ChatsPageState extends State<ChatsPage> {
                       Text(
                         _p2p.isConnected
                             ? (_p2p.connectedPeerName ?? 'Offline Room')
-                            : 'Offline Chat & Group Room (2–10)',
+                            : 'Offline Chat & Group Room (2â€“10)',
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: const TextStyle(
@@ -136,7 +152,7 @@ class _ChatsPageState extends State<ChatsPage> {
                       const SizedBox(height: 2),
                       Text(
                         _p2p.isConnected
-                            ? '$roomCount device(s) active • Zero Internet'
+                            ? '$roomCount device(s) active â€¢ Zero Internet'
                             : 'Pair devices on Home Radar to chat without SIM/Wi-Fi',
                         style: TextStyle(
                           fontSize: 11,
@@ -223,7 +239,7 @@ class _ChatsPageState extends State<ChatsPage> {
                               if (!msg.isMe) ...[
                                 Text(
                                   msg.senderAirId.isNotEmpty
-                                      ? '${msg.senderName} • ${msg.senderAirId}'
+                                      ? '${msg.senderName} â€¢ ${msg.senderAirId}'
                                       : msg.senderName,
                                   style: const TextStyle(
                                     fontSize: 10.5,

@@ -10,10 +10,12 @@
         "file_picker",
         "flutter",
         "flutter_p2p_connection",
+        "flutter_pcm_sound",
         "flutter_svg",
         "google_fonts",
         "permission_handler",
         "photo_manager",
+        "record",
         "shared_preferences"
       ],
       "devDependencies": [
@@ -44,6 +46,26 @@
         "stream_channel",
         "test_api",
         "vector_math"
+      ]
+    },
+    {
+      "name": "flutter_pcm_sound",
+      "version": "3.3.3",
+      "dependencies": [
+        "flutter"
+      ]
+    },
+    {
+      "name": "record",
+      "version": "7.2.0",
+      "dependencies": [
+        "flutter",
+        "record_android",
+        "record_darwin",
+        "record_linux",
+        "record_platform_interface",
+        "record_web",
+        "record_windows"
       ]
     },
     {
@@ -227,6 +249,56 @@
         "stream_channel",
         "string_scanner",
         "term_glyph"
+      ]
+    },
+    {
+      "name": "record_windows",
+      "version": "2.4.0",
+      "dependencies": [
+        "flutter",
+        "record_platform_interface"
+      ]
+    },
+    {
+      "name": "record_web",
+      "version": "2.2.0",
+      "dependencies": [
+        "flutter",
+        "flutter_web_plugins",
+        "record_platform_interface",
+        "web"
+      ]
+    },
+    {
+      "name": "record_platform_interface",
+      "version": "2.2.0",
+      "dependencies": [
+        "flutter",
+        "plugin_platform_interface"
+      ]
+    },
+    {
+      "name": "record_linux",
+      "version": "2.2.0",
+      "dependencies": [
+        "flutter",
+        "record_platform_interface"
+      ]
+    },
+    {
+      "name": "record_darwin",
+      "version": "2.0.0",
+      "dependencies": [
+        "flutter",
+        "record_platform_interface"
+      ]
+    },
+    {
+      "name": "record_android",
+      "version": "2.3.0",
+      "dependencies": [
+        "flutter",
+        "record_platform_interface"
       ]
     },
     {
