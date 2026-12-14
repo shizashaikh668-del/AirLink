@@ -1,4 +1,4 @@
-﻿plugins {
+plugins {
     id("com.android.application")
     id("kotlin-android")
     id("dev.flutter.flutter-gradle-plugin")
@@ -7,7 +7,7 @@
 android {
     namespace = "com.sajid.airlink.airlink"
     compileSdk = 36
-    ndkVersion = flutter.ndkVersion
+    ndkVersion = ""
 
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
