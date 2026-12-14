@@ -7,7 +7,7 @@ plugins {
 android {
     namespace = "com.sajid.airlink.airlink"
     compileSdk = 36
-    ndkVersion = ""
+    ndkVersion = "28.2.13676358"
 
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
