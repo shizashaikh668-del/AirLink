@@ -533,7 +533,7 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
             decoration: AppTheme.cardDecoration(radius: 16),
             child: const Row(
               children: [
-                const CircleAvatar(radius: 20, backgroundColor: Color(0x1F0D6EFD), child: Text(
+                CircleAvatar(radius: 20, backgroundColor: Color(0x1F0D6EFD), child: Text(
                     'SJ',
                     style: TextStyle(
                       fontSize: 13,
@@ -542,8 +542,8 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
                     ),
                   ),
                 ),
-                const SizedBox(width: 12),
-                const Expanded(
+                SizedBox(width: 12),
+                Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
@@ -563,7 +563,7 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
                     ],
                   ),
                 ),
-                const Icon(Icons.chevron_right_rounded, color: AppTheme.textMuted),
+                Icon(Icons.chevron_right_rounded, color: AppTheme.textMuted),
               ],
             ),
           ),
