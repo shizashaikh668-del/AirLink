@@ -326,6 +326,12 @@
       "languageVersion": "3.8"
     },
     {
+      "name": "photo_manager",
+      "rootUri": "file:///C:/Users/mdsaj/AppData/Local/Pub/Cache/hosted/pub.dev/photo_manager-3.12.0",
+      "packageUri": "lib/",
+      "languageVersion": "2.13"
+    },
+    {
       "name": "platform",
       "rootUri": "file:///C:/Users/mdsaj/AppData/Local/Pub/Cache/hosted/pub.dev/platform-3.2.0",
       "packageUri": "lib/",
