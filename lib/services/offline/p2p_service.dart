@@ -1,10 +1,12 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_p2p_connection/flutter_p2p_connection.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../../core/identity_manager.dart';
+import '../../models/chat_message.dart';
 import '../../models/transfer_record.dart';
 
 class ActiveTransferTask {
@@ -12,9 +14,9 @@ class ActiveTransferTask {
   final String fileName;
   final int totalBytes;
   final bool isSent;
-  double progress; // 0.0 to 1.0
+  double progress;
   double speedMBps;
-  String status; // Sending, Downloading, Completed, Failed
+  String status;
 
   ActiveTransferTask({
     required this.id,
@@ -32,6 +34,7 @@ class P2PService extends ChangeNotifier {
   static final P2PService instance = P2PService._();
 
   static const String _historyPrefsKey = 'airlink_transfer_history_v1';
+  static const String _chatPrefsKey = 'airlink_chat_history_v1';
 
   FlutterP2pHost? _host;
   FlutterP2pClient? _client;
@@ -49,13 +52,16 @@ class P2PService extends ChangeNotifier {
 
   final List<ActiveTransferTask> _activeTasks = [];
   final List<TransferRecord> _history = [];
+  final List<ChatMessage> _chatMessages = [];
   final Set<String> _handledIncomingFileIds = {};
+  final Set<String> _seenMessageIds = {};
 
   StreamSubscription<List<BleDiscoveredDevice>>? _scanSub;
   StreamSubscription<List<P2pClientInfo>>? _hostClientsSub;
   StreamSubscription<List<P2pClientInfo>>? _clientListSub;
   StreamSubscription<List<ReceivableFileInfo>>? _incomingFilesSub;
   StreamSubscription<List<HostedFileInfo>>? _outgoingFilesSub;
+  StreamSubscription<String>? _incomingTextSub;
   Timer? _autoRescanTimer;
 
   bool get isScanning => _isScanning;
@@ -72,20 +78,31 @@ class P2PService extends ChangeNotifier {
   List<P2pClientInfo> get groupClients => List.unmodifiable(_groupClients);
   List<ActiveTransferTask> get activeTasks => List.unmodifiable(_activeTasks);
   List<TransferRecord> get transferHistory => List.unmodifiable(_history);
+  List<ChatMessage> get chatMessages => List.unmodifiable(_chatMessages);
+
+  int get roomMemberCount => isConnected ? (_groupClients.length + 1) : 1;
 
   String get _advertisedLabel =>
       '${IdentityManager.deviceName} (${IdentityManager.airLinkId})';
 
-  Future<void> loadHistory() async {
+  Future<void> loadLocalStorage() async {
     try {
       final prefs = await SharedPreferences.getInstance();
-      final raw = prefs.getString(_historyPrefsKey) ?? '';
+      final rawFiles = prefs.getString(_historyPrefsKey) ?? '';
       _history
         ..clear()
-        ..addAll(TransferRecord.decodeList(raw));
+        ..addAll(TransferRecord.decodeList(rawFiles));
+
+      final rawChats = prefs.getString(_chatPrefsKey) ?? '';
+      _chatMessages
+        ..clear()
+        ..addAll(ChatMessage.decodeList(rawChats));
+      for (final m in _chatMessages) {
+        _seenMessageIds.add(m.id);
+      }
       notifyListeners();
     } catch (e) {
-      debugPrint('P2PService loadHistory error: $e');
+      debugPrint('P2PService loadLocalStorage error: $e');
     }
   }
 
@@ -103,11 +120,31 @@ class P2PService extends ChangeNotifier {
     }
   }
 
+  Future<void> _persistChats() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(
+        _chatPrefsKey,
+        ChatMessage.encodeList(_chatMessages),
+      );
+    } catch (e) {
+      debugPrint('P2PService persistChats error: $e');
+    }
+  }
+
   Future<void> clearHistory() async {
     _history.clear();
     notifyListeners();
     final prefs = await SharedPreferences.getInstance();
     await prefs.remove(_historyPrefsKey);
+  }
+
+  Future<void> clearChats() async {
+    _chatMessages.clear();
+    _seenMessageIds.clear();
+    notifyListeners();
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.remove(_chatPrefsKey);
   }
 
   Future<bool> requestRequiredPermissions() async {
@@ -140,7 +177,7 @@ class P2PService extends ChangeNotifier {
   }
 
   Future<void> initAndStartRadar() async {
-    await loadHistory();
+    await loadLocalStorage();
     final granted = await requestRequiredPermissions();
     if (!granted) return;
 
@@ -240,13 +277,15 @@ class P2PService extends ChangeNotifier {
       _hostClientsSub = _host!.streamClientList().listen((clients) {
         _groupClients = clients;
         if (clients.isNotEmpty) {
-          _connectedPeerName = clients.first.username;
-          _statusMessage = 'Connected with ${clients.first.username}';
+          _connectedPeerName = clients.length == 1
+              ? clients.first.username
+              : 'Group Room (${clients.length + 1} devices)';
+          _statusMessage = 'Connected: $_connectedPeerName';
         }
         notifyListeners();
       });
 
-      _attachTransferListeners(isHostMode: true);
+      _attachSessionListeners(isHostMode: true);
     } catch (e) {
       _isHosting = false;
       _isConnecting = false;
@@ -261,6 +300,7 @@ class P2PService extends ChangeNotifier {
     _hostClientsSub = null;
     await _incomingFilesSub?.cancel();
     await _outgoingFilesSub?.cancel();
+    await _incomingTextSub?.cancel();
     await _host?.removeGroup();
     _isHosting = false;
     _groupClients = [];
@@ -290,7 +330,7 @@ class P2PService extends ChangeNotifier {
         notifyListeners();
       });
 
-      _attachTransferListeners(isHostMode: false);
+      _attachSessionListeners(isHostMode: false);
       notifyListeners();
       return true;
     } catch (e) {
@@ -302,10 +342,12 @@ class P2PService extends ChangeNotifier {
     }
   }
 
-  void _attachTransferListeners({required bool isHostMode}) {
+  void _attachSessionListeners({required bool isHostMode}) {
     _incomingFilesSub?.cancel();
     _outgoingFilesSub?.cancel();
+    _incomingTextSub?.cancel();
 
+    // 1. Incoming files auto-download
     final incomingStream = isHostMode
         ? _host!.streamReceivedFilesInfo()
         : _client!.streamReceivedFilesInfo();
@@ -320,6 +362,7 @@ class P2PService extends ChangeNotifier {
       }
     });
 
+    // 2. Outgoing files progress
     final outgoingStream = isHostMode
         ? _host!.streamSentFilesInfo()
         : _client!.streamSentFilesInfo();
@@ -341,6 +384,115 @@ class P2PService extends ChangeNotifier {
       }
       if (changed) notifyListeners();
     });
+
+    // 3. Incoming real-time offline chat messages (+ Group Room relay if Host)
+    final textStream = isHostMode
+        ? _host!.streamReceivedTexts()
+        : _client!.streamReceivedTexts();
+
+    _incomingTextSub = textStream.listen((rawText) {
+      _handleIncomingTextPayload(rawText, isHostMode: isHostMode);
+    });
+  }
+
+  Future<void> _handleIncomingTextPayload(
+    String rawText, {
+    required bool isHostMode,
+  }) async {
+    try {
+      final decoded = jsonDecode(rawText);
+      if (decoded is Map<String, dynamic> && decoded['type'] == 'airlink_chat') {
+        final msgId = decoded['id'] as String? ?? '';
+        if (msgId.isEmpty || _seenMessageIds.contains(msgId)) return;
+        _seenMessageIds.add(msgId);
+
+        final senderAirId = decoded['senderAirId'] as String? ?? '';
+        if (senderAirId == IdentityManager.airLinkId) return;
+
+        final msg = ChatMessage(
+          id: msgId,
+          senderName: decoded['senderName'] as String? ?? 'Offline Peer',
+          senderAirId: senderAirId,
+          text: decoded['text'] as String? ?? '',
+          timestamp: DateTime.tryParse(decoded['timestamp'] as String? ?? '') ??
+              DateTime.now(),
+          isMe: false,
+        );
+
+        _chatMessages.add(msg);
+        notifyListeners();
+        await _persistChats();
+
+        // If we are Group Host with >1 clients, relay message to other room members
+        if (isHostMode && _host != null && _groupClients.length > 1) {
+          await _host!.broadcastText(rawText);
+        }
+        return;
+      }
+    } catch (_) {
+      // Fallback for plain string messages
+    }
+
+    final fallbackId = 'txt_${DateTime.now().microsecondsSinceEpoch}';
+    _seenMessageIds.add(fallbackId);
+    _chatMessages.add(
+      ChatMessage(
+        id: fallbackId,
+        senderName: _connectedPeerName ?? 'Offline Peer',
+        senderAirId: '',
+        text: rawText,
+        timestamp: DateTime.now(),
+        isMe: false,
+      ),
+    );
+    notifyListeners();
+    await _persistChats();
+  }
+
+  Future<bool> sendChatMessage(String text) async {
+    final trimmed = text.trim();
+    if (trimmed.isEmpty || !isConnected) return false;
+
+    final msgId =
+        '${IdentityManager.airLinkId}_${DateTime.now().microsecondsSinceEpoch}';
+    final now = DateTime.now();
+
+    final payload = jsonEncode({
+      'type': 'airlink_chat',
+      'id': msgId,
+      'senderName': IdentityManager.deviceName,
+      'senderAirId': IdentityManager.airLinkId,
+      'text': trimmed,
+      'timestamp': now.toIso8601String(),
+    });
+
+    try {
+      if (_isHosting && _host != null) {
+        await _host!.broadcastText(payload);
+      } else if (_client != null) {
+        await _client!.broadcastText(payload);
+      } else {
+        return false;
+      }
+
+      _seenMessageIds.add(msgId);
+      _chatMessages.add(
+        ChatMessage(
+          id: msgId,
+          senderName: IdentityManager.deviceName,
+          senderAirId: IdentityManager.airLinkId,
+          text: trimmed,
+          timestamp: now,
+          isMe: true,
+        ),
+      );
+      notifyListeners();
+      await _persistChats();
+      return true;
+    } catch (e) {
+      debugPrint('P2PService sendChatMessage error: $e');
+      return false;
+    }
   }
 
   Future<String> _resolveSaveDirectory() async {
@@ -488,6 +640,7 @@ class P2PService extends ChangeNotifier {
     _clientListSub = null;
     await _incomingFilesSub?.cancel();
     await _outgoingFilesSub?.cancel();
+    await _incomingTextSub?.cancel();
     await _client?.disconnect();
     await stopHosting();
     _connectedPeerName = null;
