@@ -2,6 +2,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter_p2p_connection/flutter_p2p_connection.dart';
 import '../components/airlink_top_bar.dart';
+import '../components/qr_connect_sheet.dart';
 import '../core/app_icons.dart';
 import '../core/app_theme.dart';
 import '../services/offline/p2p_service.dart';
@@ -110,7 +111,7 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
             Text(
               alreadyConnected
                   ? 'Connected via Wi-Fi Direct'
-                  : 'MAC: ${device.deviceAddress} â€¢ Tap Connect to pair',
+                  : 'MAC: ${device.deviceAddress} Ã¢â‚¬Â¢ Tap Connect to pair',
               style: TextStyle(
                 fontSize: 12,
                 color: alreadyConnected
@@ -244,7 +245,7 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
       appBar: AirLinkTopBar(
         actions: [
           IconButton(
-            onPressed: () => widget.onSwitchTab(1),
+            onPressed: () => QrConnectSheet.show(context, initialTab: 0),
             icon: AppIcons.svg(AppIcons.qrScan, size: 20),
             tooltip: 'Scan QR',
           ),
@@ -626,6 +627,88 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
             }).toList(),
           ),
           const SizedBox(height: 18),
+
+          // Live Recent Offline Chat Card
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              const Text(
+                'Recent Offline Chats',
+                style: TextStyle(
+                  fontSize: 15,
+                  fontWeight: FontWeight.w700,
+                  color: AppTheme.textPrimary,
+                ),
+              ),
+              GestureDetector(
+                onTap: () => widget.onSwitchTab(3),
+                child: const Text(
+                  'Open Chat',
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: Color(0xFF60A5FA),
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          if (_p2p.chatMessages.isNotEmpty)
+            GestureDetector(
+              onTap: () => widget.onSwitchTab(3),
+              child: Container(
+                margin: const EdgeInsets.only(bottom: 12),
+                padding: const EdgeInsets.all(14),
+                decoration: AppTheme.cardDecoration(radius: 16),
+                child: Row(
+                  children: [
+                    CircleAvatar(
+                      radius: 20,
+                      backgroundColor: const Color(0x1F22C55E),
+                      child: Text(
+                        _initialsFor(_p2p.chatMessages.last.senderName),
+                        style: const TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w700,
+                          color: AppTheme.statusGreen,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            _p2p.chatMessages.last.isMe
+                                ? 'You'
+                                : _p2p.chatMessages.last.senderName,
+                            style: const TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w700,
+                              color: AppTheme.textPrimary,
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            _p2p.chatMessages.last.text,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 12,
+                              color: AppTheme.textSecondary,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const Icon(Icons.chevron_right_rounded,
+                        color: AppTheme.textMuted),
+                  ],
+                ),
+              ),
+            ),
 
           // Active P2P Connection / Guide Card
           const Text(

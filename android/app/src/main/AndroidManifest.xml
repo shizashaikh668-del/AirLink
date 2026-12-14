@@ -36,6 +36,9 @@
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
 
+        <!-- QR Code Quick Connect Camera Permission -->
+    <uses-permission android:name="android.permission.CAMERA" />
+
     <application
         android:label="AirLink"
         android:name="${applicationName}"
