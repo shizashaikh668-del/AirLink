@@ -1,26 +1,10 @@
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
+import 'package:flutter_p2p_connection/flutter_p2p_connection.dart';
 import '../components/airlink_top_bar.dart';
 import '../core/app_icons.dart';
 import '../core/app_theme.dart';
-
-class _NearbyPeer {
-  final String name;
-  final String airId;
-  final String initials;
-  final Color ringColor;
-  final Alignment alignment;
-  final bool isSelected;
-
-  const _NearbyPeer({
-    required this.name,
-    required this.airId,
-    required this.initials,
-    required this.ringColor,
-    required this.alignment,
-    this.isSelected = false,
-  });
-}
+import '../services/offline/p2p_service.dart';
 
 class HomePage extends StatefulWidget {
   final ValueChanged<int> onSwitchTab;
@@ -34,31 +18,26 @@ class HomePage extends StatefulWidget {
 class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin {
   late final AnimationController _radarController;
   final TextEditingController _searchController = TextEditingController();
-  int _selectedPeerIndex = 2;
+  final P2PService _p2p = P2PService.instance;
+  int _selectedPeerIndex = 0;
+  String _searchQuery = '';
 
-  final List<_NearbyPeer> _peers = const [
-    _NearbyPeer(
-      name: 'Sajid',
-      airId: 'AIR-4019-B3X',
-      initials: 'SJ',
-      ringColor: Color(0xFF22C55E),
-      alignment: Alignment(-0.62, -0.56),
-    ),
-    _NearbyPeer(
-      name: 'Mahi',
-      airId: 'AIR-7215-W8K',
-      initials: 'MH',
-      ringColor: Color(0xFF38BDF8),
-      alignment: Alignment(0.68, -0.24),
-    ),
-    _NearbyPeer(
-      name: 'Vikram',
-      airId: 'AIR-9354-K1M',
-      initials: 'VK',
-      ringColor: Color(0xFF0D6EFD),
-      alignment: Alignment(-0.22, 0.56),
-      isSelected: true,
-    ),
+  static const List<Alignment> _radarSlots = [
+    Alignment(-0.62, -0.54),
+    Alignment(0.66, -0.26),
+    Alignment(-0.24, 0.56),
+    Alignment(0.56, 0.48),
+    Alignment(-0.68, 0.16),
+    Alignment(0.14, -0.64),
+  ];
+
+  static const List<Color> _ringPalette = [
+    Color(0xFF22C55E),
+    Color(0xFF38BDF8),
+    Color(0xFF0D6EFD),
+    Color(0xFFF59E0B),
+    Color(0xFF8B5CF6),
+    Color(0xFFEC4899),
   ];
 
   @override
@@ -68,16 +47,37 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
       vsync: this,
       duration: const Duration(seconds: 4),
     )..repeat();
+
+    _p2p.addListener(_onP2pChanged);
+    _p2p.initAndStartRadar();
+  }
+
+  void _onP2pChanged() {
+    if (mounted) setState(() {});
   }
 
   @override
   void dispose() {
+    _p2p.removeListener(_onP2pChanged);
     _radarController.dispose();
     _searchController.dispose();
     super.dispose();
   }
 
-  void _showPeerActions(_NearbyPeer peer) {
+  String _initialsFor(String name) {
+    final clean = name.trim();
+    if (clean.isEmpty) return 'AL';
+    final parts = clean.split(RegExp(r'\s+'));
+    if (parts.length >= 2) {
+      return '${parts[0][0]}${parts[1][0]}'.toUpperCase();
+    }
+    return clean.substring(0, math.min(2, clean.length)).toUpperCase();
+  }
+
+  void _showPeerActions(BleDiscoveredDevice device) {
+    final alreadyConnected =
+        _p2p.isConnected && _p2p.connectedPeerAddress == device.deviceAddress;
+
     showModalBottomSheet(
       context: context,
       backgroundColor: AppTheme.surfaceDark,
@@ -99,7 +99,7 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
             ),
             const SizedBox(height: 16),
             Text(
-              '${peer.name} ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â¢ ${peer.airId}',
+              device.deviceName,
               style: const TextStyle(
                 fontSize: 16,
                 fontWeight: FontWeight.w700,
@@ -107,73 +107,110 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
               ),
             ),
             const SizedBox(height: 4),
-            const Text(
-              'Offline Wi-Fi Direct Peer ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â¢ Ready',
-              style: TextStyle(fontSize: 12, color: AppTheme.statusGreen),
+            Text(
+              alreadyConnected
+                  ? 'Connected via Wi-Fi Direct'
+                  : 'MAC: ${device.deviceAddress} â€¢ Tap Connect to pair',
+              style: TextStyle(
+                fontSize: 12,
+                color: alreadyConnected
+                    ? AppTheme.statusGreen
+                    : AppTheme.textSecondary,
+              ),
             ),
             const SizedBox(height: 18),
-            Row(
-              children: [
-                Expanded(
-                  child: ElevatedButton.icon(
-                    onPressed: () {
-                      Navigator.pop(ctx);
-                      widget.onSwitchTab(1);
-                    },
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: AppTheme.brandBlue,
-                      foregroundColor: Colors.white,
-                      padding: const EdgeInsets.symmetric(vertical: 12),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                    ),
-                    icon: const Icon(Icons.swap_horiz_rounded, size: 18),
-                    label: const Text('Send Files'),
-                  ),
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: OutlinedButton.icon(
-                    onPressed: () {
-                      Navigator.pop(ctx);
-                      widget.onSwitchTab(3);
-                    },
-                    style: OutlinedButton.styleFrom(
-                      foregroundColor: Colors.white,
-                      side: const BorderSide(color: AppTheme.cardBorder),
-                      padding: const EdgeInsets.symmetric(vertical: 12),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                    ),
-                    icon: const Icon(Icons.chat_bubble_outline_rounded, size: 17),
-                    label: const Text('Chat'),
-                  ),
-                ),
-                const SizedBox(width: 10),
-                OutlinedButton(
-                  onPressed: () {
+            if (!alreadyConnected)
+              SizedBox(
+                width: double.infinity,
+                child: ElevatedButton.icon(
+                  onPressed: () async {
                     Navigator.pop(ctx);
+                    final ok = await _p2p.connectToDevice(device);
+                    if (!mounted) return;
                     ScaffoldMessenger.of(context).showSnackBar(
                       SnackBar(
-                        content: Text('Starting offline voice call with ${peer.name}...'),
+                        content: Text(
+                          ok
+                              ? 'Connected to ${device.deviceName}!'
+                              : 'Failed to connect. Make sure other phone has AirLink open.',
+                        ),
                         backgroundColor: AppTheme.surfaceElevated,
                       ),
                     );
                   },
-                  style: OutlinedButton.styleFrom(
-                    foregroundColor: AppTheme.statusGreen,
-                    side: const BorderSide(color: AppTheme.cardBorder),
-                    padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 14),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: AppTheme.brandBlue,
+                    foregroundColor: Colors.white,
+                    padding: const EdgeInsets.symmetric(vertical: 13),
                     shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(12),
                     ),
                   ),
-                  child: const Icon(Icons.call_rounded, size: 18),
+                  icon: const Icon(Icons.wifi_tethering_rounded, size: 18),
+                  label: const Text('Connect Offline (Wi-Fi Direct)'),
                 ),
-              ],
-            ),
+              )
+            else
+              Row(
+                children: [
+                  Expanded(
+                    child: ElevatedButton.icon(
+                      onPressed: () {
+                        Navigator.pop(ctx);
+                        widget.onSwitchTab(1);
+                      },
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: AppTheme.brandBlue,
+                        foregroundColor: Colors.white,
+                        padding: const EdgeInsets.symmetric(vertical: 12),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                      ),
+                      icon: const Icon(Icons.swap_horiz_rounded, size: 18),
+                      label: const Text('Send Files'),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      onPressed: () {
+                        Navigator.pop(ctx);
+                        widget.onSwitchTab(3);
+                      },
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: Colors.white,
+                        side: const BorderSide(color: AppTheme.cardBorder),
+                        padding: const EdgeInsets.symmetric(vertical: 12),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                      ),
+                      icon: const Icon(Icons.chat_bubble_outline_rounded, size: 17),
+                      label: const Text('Chat'),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  OutlinedButton(
+                    onPressed: () async {
+                      Navigator.pop(ctx);
+                      await _p2p.disconnectAll();
+                    },
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: const Color(0xFFEF4444),
+                      side: const BorderSide(color: AppTheme.cardBorder),
+                      padding: const EdgeInsets.symmetric(
+                        vertical: 12,
+                        horizontal: 14,
+                      ),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                    ),
+                    child: const Icon(Icons.link_off_rounded, size: 18),
+                  ),
+                ],
+              ),
           ],
         ),
       ),
@@ -190,6 +227,19 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
       {'label': 'Docs', 'icon': AppIcons.docs, 'color': const Color(0xFFEC4899)},
     ];
 
+    final allDevices = _p2p.discoveredDevices;
+    final filteredDevices = _searchQuery.isEmpty
+        ? allDevices
+        : allDevices
+            .where((d) =>
+                d.deviceName.toLowerCase().contains(_searchQuery.toLowerCase()) ||
+                d.deviceAddress.toLowerCase().contains(_searchQuery.toLowerCase()))
+            .toList();
+
+    final onlineCount = _p2p.isConnected
+        ? math.max(1, _p2p.groupClients.length)
+        : filteredDevices.length;
+
     return Scaffold(
       appBar: AirLinkTopBar(
         actions: [
@@ -199,31 +249,51 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
             tooltip: 'Scan QR',
           ),
           IconButton(
-            onPressed: () => widget.onSwitchTab(1),
-            icon: AppIcons.svg(AppIcons.groupAdd, size: 20),
-            tooltip: 'Group Room',
+            onPressed: () {
+              if (_p2p.isHosting) {
+                _p2p.stopHosting();
+              } else {
+                _p2p.startHosting();
+              }
+            },
+            icon: Icon(
+              _p2p.isHosting ? Icons.wifi_tethering_off_rounded : Icons.wifi_tethering_rounded,
+              color: _p2p.isHosting ? AppTheme.statusGreen : Colors.white,
+              size: 21,
+            ),
+            tooltip: _p2p.isHosting ? 'Stop Hosting' : 'Receive / Host Mode',
           ),
         ],
       ),
       body: ListView(
         padding: const EdgeInsets.fromLTRB(16, 8, 16, 20),
         children: [
-          // Top Quick Action Pills (Scan QR to Connect | Group Room 2-10)
+          // Top Quick Action Pills (Receive / Host Mode | Scan Nearby)
           Row(
             children: [
               Expanded(
                 child: _TopActionPill(
-                  icon: Icons.qr_code_scanner_rounded,
-                  label: 'Scan QR to Connect',
-                  onTap: () => widget.onSwitchTab(1),
+                  icon: _p2p.isHosting
+                      ? Icons.sensors_off_rounded
+                      : Icons.wifi_tethering_rounded,
+                  label: _p2p.isHosting ? 'Hosting ON (Stop)' : 'Receive / Host',
+                  isActive: _p2p.isHosting,
+                  onTap: () {
+                    if (_p2p.isHosting) {
+                      _p2p.stopHosting();
+                    } else {
+                      _p2p.startHosting();
+                    }
+                  },
                 ),
               ),
               const SizedBox(width: 10),
               Expanded(
                 child: _TopActionPill(
-                  icon: Icons.groups_rounded,
-                  label: 'Group Room (2ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Å“10)',
-                  onTap: () => widget.onSwitchTab(1),
+                  icon: Icons.radar_rounded,
+                  label: _p2p.isScanning ? 'Scanning...' : 'Scan Nearby',
+                  isActive: _p2p.isScanning,
+                  onTap: () => _p2p.startDiscovery(),
                 ),
               ),
             ],
@@ -242,11 +312,12 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
                 Expanded(
                   child: TextField(
                     controller: _searchController,
+                    onChanged: (val) => setState(() => _searchQuery = val.trim()),
                     style: const TextStyle(fontSize: 12.5, color: AppTheme.textPrimary),
                     decoration: const InputDecoration(
                       isDense: true,
                       border: InputBorder.none,
-                      hintText: 'Search AirLink ID (e.g. AIR-8492-X7K)...',
+                      hintText: 'Search nearby device or AirLink ID...',
                       hintStyle: TextStyle(fontSize: 12, color: AppTheme.textMuted),
                     ),
                   ),
@@ -271,15 +342,21 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
                 decoration: BoxDecoration(
-                  color: AppTheme.statusGreenBg,
+                  color: onlineCount > 0
+                      ? AppTheme.statusGreenBg
+                      : AppTheme.surfaceElevated,
                   borderRadius: BorderRadius.circular(20),
                 ),
-                child: const Text(
-                  '3 Online',
+                child: Text(
+                  _p2p.isConnected
+                      ? 'Connected'
+                      : '$onlineCount Online',
                   style: TextStyle(
                     fontSize: 11,
                     fontWeight: FontWeight.w700,
-                    color: AppTheme.statusGreen,
+                    color: onlineCount > 0
+                        ? AppTheme.statusGreen
+                        : AppTheme.textSecondary,
                   ),
                 ),
               ),
@@ -307,7 +384,7 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
               borderRadius: BorderRadius.circular(22),
               child: Stack(
                 children: [
-                  // Animated Concentric Radar Rings + Sweep
+                  // Animated Concentric Radar Rings
                   Positioned.fill(
                     child: AnimatedBuilder(
                       animation: _radarController,
@@ -319,168 +396,200 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
                     ),
                   ),
 
-                  // Center Signal Node
+                  // Center Signal Node (Tap to rescan)
                   Center(
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Container(
-                          width: 46,
-                          height: 46,
-                          decoration: BoxDecoration(
-                            shape: BoxShape.circle,
-                            color: const Color(0xFF10243E),
-                            border: Border.all(
-                              color: AppTheme.brandBlue.withValues(alpha: 0.6),
-                              width: 1.5,
-                            ),
-                            boxShadow: [
-                              BoxShadow(
-                                color: AppTheme.brandBlue.withValues(alpha: 0.35),
-                                blurRadius: 18,
-                                spreadRadius: 2,
+                    child: GestureDetector(
+                      onTap: () => _p2p.startDiscovery(),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Container(
+                            width: 48,
+                            height: 48,
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              color: const Color(0xFF10243E),
+                              border: Border.all(
+                                color: (_p2p.isConnected
+                                        ? AppTheme.statusGreen
+                                        : AppTheme.brandBlue)
+                                    .withValues(alpha: 0.7),
+                                width: 1.5,
                               ),
-                            ],
+                              boxShadow: [
+                                BoxShadow(
+                                  color: (_p2p.isConnected
+                                          ? AppTheme.statusGreen
+                                          : AppTheme.brandBlue)
+                                      .withValues(alpha: 0.35),
+                                  blurRadius: 18,
+                                  spreadRadius: 2,
+                                ),
+                              ],
+                            ),
+                            child: Icon(
+                              _p2p.isHosting
+                                  ? Icons.wifi_tethering_rounded
+                                  : Icons.sensors_rounded,
+                              color: _p2p.isConnected
+                                  ? AppTheme.statusGreen
+                                  : const Color(0xFF60A5FA),
+                              size: 22,
+                            ),
                           ),
-                          child: const Icon(
-                            Icons.sensors_rounded,
-                            color: Color(0xFF60A5FA),
-                            size: 22,
+                          const SizedBox(height: 6),
+                          Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 24),
+                            child: Text(
+                              _p2p.statusMessage,
+                              textAlign: TextAlign.center,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                fontSize: 10.5,
+                                fontWeight: FontWeight.w500,
+                                color: AppTheme.textSecondary,
+                              ),
+                            ),
                           ),
-                        ),
-                        const SizedBox(height: 6),
-                        const Text(
-                          'Scanning nearby devices...',
-                          style: TextStyle(
-                            fontSize: 10.5,
-                            fontWeight: FontWeight.w500,
-                            color: AppTheme.textSecondary,
+                          Text(
+                            _p2p.isConnected ? 'Wi-Fi Direct Active' : 'Tap to rescan',
+                            style: const TextStyle(
+                              fontSize: 9.5,
+                              color: AppTheme.textMuted,
+                            ),
                           ),
-                        ),
-                        const Text(
-                          '0.0 MB/s',
-                          style: TextStyle(
-                            fontSize: 9.5,
-                            color: AppTheme.textMuted,
-                          ),
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
                   ),
 
-                  // Nearby Peer Avatars Positioned on Radar Rings
-                  ...List.generate(_peers.length, (index) {
-                    final peer = _peers[index];
-                    final selected = _selectedPeerIndex == index;
-                    return Align(
-                      alignment: peer.alignment,
-                      child: GestureDetector(
-                        onTap: () {
-                          setState(() => _selectedPeerIndex = index);
-                          _showPeerActions(peer);
-                        },
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Stack(
-                                  clipBehavior: Clip.none,
-                                  children: [
-                                    Container(
-                                      width: 44,
-                                      height: 44,
-                                      decoration: BoxDecoration(
-                                        shape: BoxShape.circle,
-                                        color: AppTheme.surfaceElevated,
-                                        border: Border.all(
-                                          color: selected
-                                              ? AppTheme.brandBlue
-                                              : peer.ringColor,
-                                          width: 2,
-                                        ),
-                                        boxShadow: [
-                                          BoxShadow(
-                                            color: peer.ringColor.withValues(alpha: 0.3),
-                                            blurRadius: 10,
-                                          ),
-                                        ],
-                                      ),
-                                      child: Center(
-                                        child: Text(
-                                          peer.initials,
-                                          style: const TextStyle(
-                                            fontSize: 14,
-                                            fontWeight: FontWeight.w800,
-                                            color: Colors.white,
-                                          ),
-                                        ),
-                                      ),
-                                    ),
-                                    Positioned(
-                                      right: -1,
-                                      bottom: -1,
-                                      child: Container(
-                                        width: 12,
-                                        height: 12,
+                  // Real Discovered Peer Avatars on Radar Rings
+                  ...List.generate(
+                    math.min(filteredDevices.length, _radarSlots.length),
+                    (index) {
+                      final device = filteredDevices[index];
+                      final selected = _selectedPeerIndex == index;
+                      final ringColor = _ringPalette[index % _ringPalette.length];
+                      final alignment = _radarSlots[index];
+
+                      return Align(
+                        alignment: alignment,
+                        child: GestureDetector(
+                          onTap: () {
+                            setState(() => _selectedPeerIndex = index);
+                            _showPeerActions(device);
+                          },
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Stack(
+                                    clipBehavior: Clip.none,
+                                    children: [
+                                      Container(
+                                        width: 44,
+                                        height: 44,
                                         decoration: BoxDecoration(
-                                          color: AppTheme.statusGreen,
                                           shape: BoxShape.circle,
+                                          color: AppTheme.surfaceElevated,
                                           border: Border.all(
-                                            color: AppTheme.bgBlack,
+                                            color: selected
+                                                ? AppTheme.brandBlue
+                                                : ringColor,
                                             width: 2,
                                           ),
+                                          boxShadow: [
+                                            BoxShadow(
+                                              color: ringColor.withValues(alpha: 0.3),
+                                              blurRadius: 10,
+                                            ),
+                                          ],
+                                        ),
+                                        child: Center(
+                                          child: Text(
+                                            _initialsFor(device.deviceName),
+                                            style: const TextStyle(
+                                              fontSize: 14,
+                                              fontWeight: FontWeight.w800,
+                                              color: Colors.white,
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                      Positioned(
+                                        right: -1,
+                                        bottom: -1,
+                                        child: Container(
+                                          width: 12,
+                                          height: 12,
+                                          decoration: BoxDecoration(
+                                            color: AppTheme.statusGreen,
+                                            shape: BoxShape.circle,
+                                            border: Border.all(
+                                              color: AppTheme.bgBlack,
+                                              width: 2,
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                  if (selected) ...[
+                                    const SizedBox(width: 6),
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 9,
+                                        vertical: 5,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: AppTheme.surfaceElevated
+                                            .withValues(alpha: 0.95),
+                                        borderRadius: BorderRadius.circular(14),
+                                        border:
+                                            Border.all(color: AppTheme.cardBorder),
+                                      ),
+                                      child: const Text(
+                                        'Tap to Connect',
+                                        style: TextStyle(
+                                          fontSize: 9.5,
+                                          fontWeight: FontWeight.w600,
+                                          color: AppTheme.textPrimary,
                                         ),
                                       ),
                                     ),
                                   ],
-                                ),
-                                if (selected) ...[
-                                  const SizedBox(width: 6),
-                                  Container(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 9,
-                                      vertical: 5,
-                                    ),
-                                    decoration: BoxDecoration(
-                                      color: AppTheme.surfaceElevated.withValues(alpha: 0.95),
-                                      borderRadius: BorderRadius.circular(14),
-                                      border: Border.all(color: AppTheme.cardBorder),
-                                    ),
-                                    child: const Text(
-                                      'Connect ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â¢ Chat ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â¢ Call',
-                                      style: TextStyle(
-                                        fontSize: 9.5,
-                                        fontWeight: FontWeight.w600,
-                                        color: AppTheme.textPrimary,
-                                      ),
-                                    ),
-                                  ),
                                 ],
-                              ],
-                            ),
-                            const SizedBox(height: 4),
-                            Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                              decoration: BoxDecoration(
-                                color: Colors.black.withValues(alpha: 0.65),
-                                borderRadius: BorderRadius.circular(8),
                               ),
-                              child: Text(
-                                '${peer.name} ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â¢ ${peer.airId}',
-                                style: const TextStyle(
-                                  fontSize: 9.5,
-                                  fontWeight: FontWeight.w600,
-                                  color: AppTheme.textPrimary,
+                              const SizedBox(height: 4),
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 6,
+                                  vertical: 2,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: Colors.black.withValues(alpha: 0.72),
+                                  borderRadius: BorderRadius.circular(8),
+                                ),
+                                child: Text(
+                                  device.deviceName,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    fontSize: 9.5,
+                                    fontWeight: FontWeight.w600,
+                                    color: AppTheme.textPrimary,
+                                  ),
                                 ),
                               ),
-                            ),
-                          ],
+                            ],
+                          ),
                         ),
-                      ),
-                    );
-                  }),
+                      );
+                    },
+                  ),
                 ],
               ),
             ),
@@ -518,9 +627,9 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
           ),
           const SizedBox(height: 18),
 
-          // Recent Offline Chats Section
+          // Active P2P Connection / Guide Card
           const Text(
-            'Recent Offline Chats',
+            'Offline Radar Status',
             style: TextStyle(
               fontSize: 15,
               fontWeight: FontWeight.w700,
@@ -531,39 +640,57 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
           Container(
             padding: const EdgeInsets.all(14),
             decoration: AppTheme.cardDecoration(radius: 16),
-            child: const Row(
+            child: Row(
               children: [
-                CircleAvatar(radius: 20, backgroundColor: Color(0x1F0D6EFD), child: Text(
-                    'SJ',
-                    style: TextStyle(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w700,
-                      color: AppTheme.brandBlue,
-                    ),
+                CircleAvatar(
+                  radius: 20,
+                  backgroundColor: const Color(0x1F0D6EFD),
+                  child: Icon(
+                    _p2p.isConnected
+                        ? Icons.check_circle_rounded
+                        : Icons.wifi_tethering_rounded,
+                    size: 20,
+                    color: _p2p.isConnected
+                        ? AppTheme.statusGreen
+                        : AppTheme.brandBlue,
                   ),
                 ),
-                SizedBox(width: 12),
+                const SizedBox(width: 12),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        'Sajid (AIR-4019-B3X)',
-                        style: TextStyle(
+                        _p2p.isConnected
+                            ? 'Connected: ${_p2p.connectedPeerName ?? "Peer"}'
+                            : (_p2p.isHosting
+                                ? 'Hosting Wi-Fi Direct Group'
+                                : 'How to Connect Two Phones'),
+                        style: const TextStyle(
                           fontSize: 13,
                           fontWeight: FontWeight.w700,
                           color: AppTheme.textPrimary,
                         ),
                       ),
-                      SizedBox(height: 2),
+                      const SizedBox(height: 2),
                       Text(
-                        'Tap a radar peer to share files or chat offline',
-                        style: TextStyle(fontSize: 11.5, color: AppTheme.textSecondary),
+                        _p2p.isConnected
+                            ? 'Ready to send files & chat offline'
+                            : 'Tap "Receive / Host" on Phone A, and "Scan Nearby" on Phone B.',
+                        style: const TextStyle(
+                          fontSize: 11.5,
+                          color: AppTheme.textSecondary,
+                        ),
                       ),
                     ],
                   ),
                 ),
-                Icon(Icons.chevron_right_rounded, color: AppTheme.textMuted),
+                if (_p2p.isConnected)
+                  IconButton(
+                    onPressed: () => _p2p.disconnectAll(),
+                    icon: const Icon(Icons.link_off_rounded, color: Color(0xFFEF4444)),
+                    tooltip: 'Disconnect',
+                  ),
               ],
             ),
           ),
@@ -576,12 +703,14 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
 class _TopActionPill extends StatelessWidget {
   final IconData icon;
   final String label;
+  final bool isActive;
   final VoidCallback onTap;
 
   const _TopActionPill({
     required this.icon,
     required this.label,
     required this.onTap,
+    this.isActive = false,
   });
 
   @override
@@ -591,11 +720,21 @@ class _TopActionPill extends StatelessWidget {
       borderRadius: BorderRadius.circular(12),
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
-        decoration: AppTheme.cardDecoration(radius: 12),
+        decoration: BoxDecoration(
+          color: isActive ? const Color(0xFF10243E) : AppTheme.surfaceDark,
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(
+            color: isActive ? AppTheme.brandBlue : AppTheme.cardBorder,
+          ),
+        ),
         child: Row(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            Icon(icon, size: 16, color: const Color(0xFF60A5FA)),
+            Icon(
+              icon,
+              size: 16,
+              color: isActive ? AppTheme.statusGreen : const Color(0xFF60A5FA),
+            ),
             const SizedBox(width: 6),
             Flexible(
               child: Text(
@@ -629,14 +768,12 @@ class _RadarPainter extends CustomPainter {
       ..style = PaintingStyle.stroke
       ..strokeWidth = 1.0;
 
-    // 4 Static Concentric Radar Rings
     for (int i = 1; i <= 4; i++) {
       final radius = maxRadius * (i / 4);
       ringPaint.color = const Color(0xFF38BDF8).withValues(alpha: 0.14 - (i * 0.02));
       canvas.drawCircle(center, radius, ringPaint);
     }
 
-    // Expanding Pulse Ring
     final pulseRadius = maxRadius * progress;
     final pulsePaint = Paint()
       ..style = PaintingStyle.stroke
