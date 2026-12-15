@@ -1,8 +1,10 @@
+import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import '../components/airlink_top_bar.dart';
 import '../core/app_icons.dart';
 import '../core/app_theme.dart';
 import '../services/offline/p2p_service.dart';
+import 'chat_detail_page.dart';
 
 class ChatsPage extends StatefulWidget {
   const ChatsPage({super.key});
@@ -13,260 +15,440 @@ class ChatsPage extends StatefulWidget {
 
 class _ChatsPageState extends State<ChatsPage> {
   final P2PService _p2p = P2PService.instance;
-  final TextEditingController _msgController = TextEditingController();
-  final ScrollController _scrollController = ScrollController();
+  final TextEditingController _searchController = TextEditingController();
+  String _searchQuery = '';
 
   @override
   void initState() {
     super.initState();
     _p2p.addListener(_onUpdate);
-    WidgetsBinding.instance.addPostFrameCallback((_) => _scrollToBottom());
   }
 
   void _onUpdate() {
-    if (!mounted) return;
-    setState(() {});
-    _scrollToBottom();
-  }
-
-  void _scrollToBottom() {
-    if (_scrollController.hasClients) {
-      _scrollController.animateTo(
-        _scrollController.position.maxScrollExtent,
-        duration: const Duration(milliseconds: 220),
-        curve: Curves.easeOut,
-      );
-    }
+    if (mounted) setState(() {});
   }
 
   @override
   void dispose() {
     _p2p.removeListener(_onUpdate);
-    _msgController.dispose();
-    _scrollController.dispose();
+    _searchController.dispose();
     super.dispose();
   }
 
-  Future<void> _sendMessage() async {
-    final text = _msgController.text.trim();
-    if (text.isEmpty) return;
-
-    if (!_p2p.isConnected) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Connect to a peer or Group Room on Home Radar first!'),
-          backgroundColor: Color(0xFF1E293B),
-        ),
-      );
-      return;
+  String _initialsFor(String name) {
+    final clean = name.trim();
+    if (clean.isEmpty) return 'AL';
+    final parts = clean.split(RegExp(r'\s+'));
+    if (parts.length >= 2) {
+      return '${parts[0][0]}${parts[1][0]}'.toUpperCase();
     }
-
-    _msgController.clear();
-    await _p2p.sendChatMessage(text);
+    return clean.substring(0, math.min(2, clean.length)).toUpperCase();
   }
 
-  String _formatTime(DateTime dt) {
+  String _formatListTime(DateTime dt) {
+    if (dt.millisecondsSinceEpoch == 0) return 'New';
     final h = dt.hour.toString().padLeft(2, '0');
     final m = dt.minute.toString().padLeft(2, '0');
     return '$h:$m';
   }
 
+  void _openChatThread(String peerId, String peerName) {
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => ChatDetailPage(peerId: peerId, peerName: peerName),
+      ),
+    );
+  }
+
+  void _showNewChatComposer() {
+    final idCtrl = TextEditingController();
+    final nameCtrl = TextEditingController();
+    final msgCtrl = TextEditingController();
+
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: AppTheme.surfaceDark,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (ctx) => Padding(
+        padding: EdgeInsets.fromLTRB(
+          20,
+          14,
+          20,
+          MediaQuery.of(ctx).viewInsets.bottom + 24,
+        ),
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Center(
+                child: Container(
+                  width: 40,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: AppTheme.cardBorder,
+                    borderRadius: BorderRadius.circular(2),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 16),
+              const Text(
+                'New Offline Chat by AirLink ID',
+                style: TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.w800,
+                  color: Colors.white,
+                ),
+              ),
+              const SizedBox(height: 4),
+              const Text(
+                'Enter AirLink ID (e.g. Sajid125). If offline, message stays Pending and auto-sends when nearby.',
+                style: TextStyle(fontSize: 11.5, color: AppTheme.textSecondary),
+              ),
+              const SizedBox(height: 14),
+              TextField(
+                controller: idCtrl,
+                style: const TextStyle(color: Colors.white, fontSize: 14),
+                decoration: InputDecoration(
+                  labelText: 'Friend AirLink ID (e.g. Sajid125)',
+                  labelStyle: const TextStyle(
+                      color: AppTheme.textSecondary, fontSize: 12),
+                  filled: true,
+                  fillColor: AppTheme.surfaceElevated,
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: nameCtrl,
+                style: const TextStyle(color: Colors.white, fontSize: 14),
+                decoration: InputDecoration(
+                  labelText: 'Friend Name (Optional)',
+                  labelStyle: const TextStyle(
+                      color: AppTheme.textSecondary, fontSize: 12),
+                  filled: true,
+                  fillColor: AppTheme.surfaceElevated,
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: msgCtrl,
+                maxLines: 2,
+                style: const TextStyle(color: Colors.white, fontSize: 14),
+                decoration: InputDecoration(
+                  labelText: 'First Message (Optional)',
+                  labelStyle: const TextStyle(
+                      color: AppTheme.textSecondary, fontSize: 12),
+                  filled: true,
+                  fillColor: AppTheme.surfaceElevated,
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 14),
+              SizedBox(
+                width: double.infinity,
+                child: ElevatedButton.icon(
+                  onPressed: () async {
+                    final targetId = idCtrl.text.trim();
+                    if (targetId.isEmpty) return;
+                    final targetName = nameCtrl.text.trim().isNotEmpty
+                        ? nameCtrl.text.trim()
+                        : targetId;
+                    final firstMsg = msgCtrl.text.trim();
+
+                    _p2p.registerChatPeer(targetId, peerName: targetName);
+                    if (firstMsg.isNotEmpty) {
+                      await _p2p.sendChatMessageToPeer(
+                        peerId: targetId,
+                        peerName: targetName,
+                        text: firstMsg,
+                      );
+                    }
+                    if (ctx.mounted) Navigator.pop(ctx);
+                    if (mounted) {
+                      _openChatThread(targetId, targetName);
+                    }
+                  },
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: AppTheme.brandBlue,
+                    foregroundColor: Colors.white,
+                    padding: const EdgeInsets.symmetric(vertical: 13),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                  ),
+                  icon: const Icon(Icons.send_rounded, size: 18),
+                  label: const Text(
+                    'Start Chat / Queue Message',
+                    style: TextStyle(fontWeight: FontWeight.w700),
+                  ),
+                ),
+              ),
+              if (_p2p.discoveredDevices.isNotEmpty) ...[
+                const SizedBox(height: 16),
+                const Text(
+                  'Nearby Radar Devices',
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                    color: AppTheme.textSecondary,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                ..._p2p.discoveredDevices.map((dev) {
+                  return ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: CircleAvatar(
+                      backgroundColor: const Color(0x260D6EFD),
+                      child: Text(
+                        _initialsFor(dev.deviceName),
+                        style: const TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                          color: Color(0xFF60A5FA),
+                        ),
+                      ),
+                    ),
+                    title: Text(
+                      dev.deviceName,
+                      style: const TextStyle(
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w600,
+                        color: Colors.white,
+                      ),
+                    ),
+                    subtitle: Text(
+                      dev.deviceAddress,
+                      style: const TextStyle(
+                          fontSize: 11, color: AppTheme.textMuted),
+                    ),
+                    trailing: const Icon(Icons.chat_rounded,
+                        size: 18, color: AppTheme.brandBlue),
+                    onTap: () {
+                      Navigator.pop(ctx);
+                      _openChatThread(dev.deviceAddress, dev.deviceName);
+                    },
+                  );
+                }),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
-    final messages = _p2p.chatMessages;
-    final roomCount = _p2p.roomMemberCount;
+    final allThreads = _p2p.chatThreads;
+    final threads = _searchQuery.isEmpty
+        ? allThreads
+        : allThreads
+            .where((t) =>
+                t.peerName.toLowerCase().contains(_searchQuery.toLowerCase()) ||
+                t.peerId.toLowerCase().contains(_searchQuery.toLowerCase()))
+            .toList();
 
     return Scaffold(
-      appBar: AirLinkTopBar(
-        title: 'Offline Chat',
-                actions: [
-          IconButton(
-            onPressed: () async {
-              if (!_p2p.isConnected) {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(
-                    content: Text('Connect to a peer on Home Radar first!'),
-                    backgroundColor: Color(0xFF1E293B),
-                  ),
-                );
-                return;
-              }
-              await _p2p.startVoiceCall();
-            },
-            icon: const Icon(Icons.call_rounded, color: AppTheme.statusGreen, size: 21),
-            tooltip: 'Offline Voice Call',
-          ),
-          if (messages.isNotEmpty)
-            IconButton(
-              onPressed: () => _p2p.clearChats(),
-              icon: const Icon(Icons.delete_outline_rounded, size: 21),
-              tooltip: 'Clear Chat History',
-            ),
-        ],
+      // Clean top bar without green call icon or delete icon
+      appBar: const AirLinkTopBar(title: 'Chats'),
+      floatingActionButton: FloatingActionButton(
+        onPressed: _showNewChatComposer,
+        backgroundColor: AppTheme.brandBlue,
+        foregroundColor: Colors.white,
+        tooltip: 'New Chat by AirLink ID',
+        child: const Icon(Icons.add_comment_rounded, size: 24),
       ),
       body: Column(
         children: [
-          // Group Room / Peer Connection Status Header
-          Container(
-            margin: const EdgeInsets.fromLTRB(16, 8, 16, 6),
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-            decoration: AppTheme.cardDecoration(radius: 14),
-            child: Row(
-              children: [
-                Container(
-                  width: 34,
-                  height: 34,
-                  decoration: BoxDecoration(
-                    color: _p2p.isConnected
-                        ? AppTheme.statusGreenBg
-                        : const Color(0x1F0D6EFD),
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                  child: Icon(
-                    roomCount > 2
-                        ? Icons.groups_rounded
-                        : Icons.chat_bubble_rounded,
-                    size: 18,
-                    color: _p2p.isConnected
-                        ? AppTheme.statusGreen
-                        : AppTheme.brandBlue,
-                  ),
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        _p2p.isConnected
-                            ? (_p2p.connectedPeerName ?? 'Offline Room')
-                            : 'Offline Chat & Group Room (2-10)',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w700,
-                          color: AppTheme.textPrimary,
+          // Search Bar (WhatsApp/Telegram style)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+            child: Container(
+              height: 42,
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+              decoration: AppTheme.cardDecoration(radius: 12),
+              child: Row(
+                children: [
+                  const Icon(Icons.search_rounded,
+                      size: 18, color: AppTheme.textMuted),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: TextField(
+                      controller: _searchController,
+                      onChanged: (v) =>
+                          setState(() => _searchQuery = v.trim()),
+                      style: const TextStyle(
+                        fontSize: 13,
+                        color: AppTheme.textPrimary,
+                      ),
+                      decoration: const InputDecoration(
+                        isDense: true,
+                        border: InputBorder.none,
+                        hintText: 'Search chats or AirLink ID...',
+                        hintStyle: TextStyle(
+                          fontSize: 12.5,
+                          color: AppTheme.textMuted,
                         ),
                       ),
-                      const SizedBox(height: 2),
-                      Text(
-                        _p2p.isConnected
-                            ? '$roomCount device(s) active Ã¢â‚¬Â¢ Zero Internet'
-                            : 'Pair devices on Home Radar to chat without SIM/Wi-Fi',
-                        style: TextStyle(
-                          fontSize: 11,
-                          color: _p2p.isConnected
-                              ? AppTheme.statusGreen
-                              : AppTheme.textSecondary,
-                        ),
-                      ),
-                    ],
+                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
 
-          // Chat Messages List
+          // Conversation List
           Expanded(
-            child: messages.isEmpty
+            child: threads.isEmpty
                 ? Center(
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        AppIcons.svg(
-                          AppIcons.chats,
-                          size: 42,
-                          color: AppTheme.textMuted,
-                        ),
-                        const SizedBox(height: 10),
-                        const Text(
-                          'No Offline Messages Yet',
-                          style: TextStyle(
-                            fontSize: 14.5,
-                            fontWeight: FontWeight.w600,
-                            color: AppTheme.textSecondary,
-                          ),
-                        ),
-                        const SizedBox(height: 4),
-                        const Text(
-                          'Messages are saved locally & work without internet.',
-                          style: TextStyle(
-                            fontSize: 11.5,
+                    child: Padding(
+                      padding: const EdgeInsets.all(24),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          AppIcons.svg(
+                            AppIcons.chats,
+                            size: 44,
                             color: AppTheme.textMuted,
                           ),
-                        ),
-                      ],
+                          const SizedBox(height: 12),
+                          const Text(
+                            'No Chats Yet',
+                            style: TextStyle(
+                              fontSize: 15,
+                              fontWeight: FontWeight.w700,
+                              color: AppTheme.textSecondary,
+                            ),
+                          ),
+                          const SizedBox(height: 4),
+                          const Text(
+                            'Tap the + button below to search by AirLink ID and send or queue an offline message.',
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: AppTheme.textMuted,
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
                   )
-                : ListView.builder(
-                    controller: _scrollController,
-                    padding: const EdgeInsets.fromLTRB(16, 10, 16, 14),
-                    itemCount: messages.length,
+                : ListView.separated(
+                    padding: const EdgeInsets.fromLTRB(16, 4, 16, 88),
+                    itemCount: threads.length,
+                    separatorBuilder: (_, __) => const SizedBox(height: 8),
                     itemBuilder: (context, index) {
-                      final msg = messages[index];
-                      return Align(
-                        alignment: msg.isMe
-                            ? Alignment.centerRight
-                            : Alignment.centerLeft,
+                      final thread = threads[index];
+                      return InkWell(
+                        onTap: () =>
+                            _openChatThread(thread.peerId, thread.peerName),
+                        borderRadius: BorderRadius.circular(16),
                         child: Container(
-                          margin: const EdgeInsets.only(bottom: 10),
-                          constraints: BoxConstraints(
-                            maxWidth: MediaQuery.of(context).size.width * 0.76,
-                          ),
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 13,
-                            vertical: 10,
-                          ),
-                          decoration: BoxDecoration(
-                            color: msg.isMe
-                                ? AppTheme.brandBlue
-                                : AppTheme.surfaceElevated,
-                            borderRadius: BorderRadius.only(
-                              topLeft: const Radius.circular(16),
-                              topRight: const Radius.circular(16),
-                              bottomLeft: Radius.circular(msg.isMe ? 16 : 4),
-                              bottomRight: Radius.circular(msg.isMe ? 4 : 16),
-                            ),
-                            border: msg.isMe
-                                ? null
-                                : Border.all(color: AppTheme.cardBorder),
-                          ),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
+                          padding: const EdgeInsets.all(13),
+                          decoration: AppTheme.cardDecoration(radius: 16),
+                          child: Row(
                             children: [
-                              if (!msg.isMe) ...[
-                                Text(
-                                  msg.senderAirId.isNotEmpty
-                                      ? '${msg.senderName} Ã¢â‚¬Â¢ ${msg.senderAirId}'
-                                      : msg.senderName,
+                              CircleAvatar(
+                                radius: 23,
+                                backgroundColor: const Color(0x260D6EFD),
+                                child: Text(
+                                  _initialsFor(thread.peerName),
                                   style: const TextStyle(
-                                    fontSize: 10.5,
-                                    fontWeight: FontWeight.w700,
+                                    fontSize: 15,
+                                    fontWeight: FontWeight.w800,
                                     color: Color(0xFF60A5FA),
                                   ),
                                 ),
-                                const SizedBox(height: 3),
-                              ],
-                              Text(
-                                msg.text,
-                                style: const TextStyle(
-                                  fontSize: 13.5,
-                                  color: Colors.white,
-                                ),
                               ),
-                              const SizedBox(height: 4),
-                              Align(
-                                alignment: Alignment.bottomRight,
-                                child: Text(
-                                  _formatTime(msg.timestamp),
-                                  style: TextStyle(
-                                    fontSize: 9.5,
-                                    color: msg.isMe
-                                        ? Colors.white.withValues(alpha: 0.78)
-                                        : AppTheme.textMuted,
-                                  ),
+                              const SizedBox(width: 12),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Row(
+                                      children: [
+                                        Expanded(
+                                          child: Text(
+                                            thread.peerName,
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: const TextStyle(
+                                              fontSize: 14,
+                                              fontWeight: FontWeight.w700,
+                                              color: AppTheme.textPrimary,
+                                            ),
+                                          ),
+                                        ),
+                                        Text(
+                                          _formatListTime(thread.lastTimestamp),
+                                          style: const TextStyle(
+                                            fontSize: 11,
+                                            color: AppTheme.textMuted,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                    const SizedBox(height: 3),
+                                    Row(
+                                      children: [
+                                        if (thread.hasPending) ...[
+                                          const Icon(
+                                            Icons.schedule_rounded,
+                                            size: 13,
+                                            color: Color(0xFFFBBF24),
+                                          ),
+                                          const SizedBox(width: 4),
+                                        ],
+                                        Expanded(
+                                          child: Text(
+                                            thread.hasPending
+                                                ? 'Pending: ${thread.lastMessage}'
+                                                : thread.lastMessage,
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: TextStyle(
+                                              fontSize: 12,
+                                              color: thread.hasPending
+                                                  ? const Color(0xFFFBBF24)
+                                                  : AppTheme.textSecondary,
+                                            ),
+                                          ),
+                                        ),
+                                        const SizedBox(width: 6),
+                                        Container(
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 7,
+                                            vertical: 2,
+                                          ),
+                                          decoration: BoxDecoration(
+                                            color: AppTheme.surfaceElevated,
+                                            borderRadius:
+                                                BorderRadius.circular(8),
+                                          ),
+                                          child: Text(
+                                            thread.peerId,
+                                            style: const TextStyle(
+                                              fontSize: 10,
+                                              fontWeight: FontWeight.w600,
+                                              color: AppTheme.textMuted,
+                                            ),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ],
                                 ),
                               ),
                             ],
@@ -275,67 +457,6 @@ class _ChatsPageState extends State<ChatsPage> {
                       );
                     },
                   ),
-          ),
-
-          // Message Input Bar
-          SafeArea(
-            top: false,
-            child: Container(
-              padding: const EdgeInsets.fromLTRB(12, 8, 12, 10),
-              decoration: const BoxDecoration(
-                color: AppTheme.surfaceDark,
-                border: Border(
-                  top: BorderSide(color: AppTheme.cardBorder, width: 1),
-                ),
-              ),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 14),
-                      decoration: BoxDecoration(
-                        color: AppTheme.surfaceElevated,
-                        borderRadius: BorderRadius.circular(24),
-                        border: Border.all(color: AppTheme.cardBorder),
-                      ),
-                      child: TextField(
-                        controller: _msgController,
-                        onSubmitted: (_) => _sendMessage(),
-                        style: const TextStyle(
-                          fontSize: 13.5,
-                          color: AppTheme.textPrimary,
-                        ),
-                        decoration: const InputDecoration(
-                          border: InputBorder.none,
-                          hintText: 'Type offline message...',
-                          hintStyle: TextStyle(
-                            fontSize: 13,
-                            color: AppTheme.textMuted,
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  GestureDetector(
-                    onTap: _sendMessage,
-                    child: Container(
-                      width: 44,
-                      height: 44,
-                      decoration: const BoxDecoration(
-                        shape: BoxShape.circle,
-                        color: AppTheme.brandBlue,
-                      ),
-                      child: const Icon(
-                        Icons.send_rounded,
-                        size: 19,
-                        color: Colors.white,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
           ),
         ],
       ),

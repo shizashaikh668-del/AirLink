@@ -59,7 +59,8 @@ class P2PService extends ChangeNotifier {
 
   final List<ActiveTransferTask> _activeTasks = [];
   final List<TransferRecord> _history = [];
-  final List<ChatMessage> _chatMessages = [];
+    final List<ChatMessage> _chatMessages = [];
+  final Map<String, String> _knownPeers = {}; // peerId -> peerName
   final Set<String> _handledIncomingFileIds = {};
   final Set<String> _seenMessageIds = {};
 
@@ -132,6 +133,9 @@ class P2PService extends ChangeNotifier {
         ..addAll(ChatMessage.decodeList(rawChats));
       for (final m in _chatMessages) {
         _seenMessageIds.add(m.id);
+        if (m.threadId.isNotEmpty) {
+          _knownPeers[m.threadId] = m.threadName;
+        }
       }
       notifyListeners();
     } catch (e) {
@@ -349,6 +353,7 @@ class P2PService extends ChangeNotifier {
               ? clients.first.username
               : 'Group Room (${clients.length + 1} devices)';
           _statusMessage = 'Connected: $_connectedPeerName';
+          flushPendingMessages();
         }
         notifyListeners();
       });
@@ -402,6 +407,7 @@ class P2PService extends ChangeNotifier {
       });
 
       _attachSessionListeners(isHostMode: false);
+      await flushPendingMessages();
       notifyListeners();
       return true;
     } catch (e) {
@@ -453,6 +459,7 @@ class P2PService extends ChangeNotifier {
         });
 
         _attachSessionListeners(isHostMode: false);
+      await flushPendingMessages();
         notifyListeners();
         return true;
       }
@@ -578,14 +585,21 @@ class P2PService extends ChangeNotifier {
           if (msgId.isEmpty || _seenMessageIds.contains(msgId)) return;
           _seenMessageIds.add(msgId);
 
+          final sName = decoded['senderName'] as String? ?? 'Offline Peer';
+          final tid = senderAirId.isNotEmpty ? senderAirId : sName;
+          _knownPeers[tid] = sName;
+
           final msg = ChatMessage(
             id: msgId,
-            senderName: decoded['senderName'] as String? ?? 'Offline Peer',
-            senderAirId: senderAirId,
+            threadId: tid,
+            threadName: sName,
+            senderName: sName,
+            senderAirId: tid,
             text: decoded['text'] as String? ?? '',
             timestamp: DateTime.tryParse(decoded['timestamp'] as String? ?? '') ??
                 DateTime.now(),
             isMe: false,
+            status: 'sent',
           );
 
           _chatMessages.add(msg);
@@ -739,9 +753,110 @@ class P2PService extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<bool> sendChatMessage(String text) async {
+    List<ChatThreadSummary> get chatThreads {
+    final Map<String, ChatThreadSummary> map = {};
+
+    for (final entry in _knownPeers.entries) {
+      map[entry.key] = ChatThreadSummary(
+        peerId: entry.key,
+        peerName: entry.value,
+        lastMessage: 'Tap to start offline chat',
+        lastTimestamp: DateTime.fromMillisecondsSinceEpoch(0),
+        hasPending: false,
+        isLastFromMe: false,
+      );
+    }
+
+    for (final m in _chatMessages) {
+      final tid = m.threadId.isNotEmpty ? m.threadId : m.senderAirId;
+      final tname = m.threadName.isNotEmpty ? m.threadName : m.senderName;
+      final existing = map[tid];
+      if (existing == null || !m.timestamp.isBefore(existing.lastTimestamp)) {
+        final anyPending = _chatMessages.any(
+          (x) => x.threadId == tid && x.status == 'pending',
+        );
+        map[tid] = ChatThreadSummary(
+          peerId: tid,
+          peerName: tname,
+          lastMessage: m.text,
+          lastTimestamp: m.timestamp,
+          hasPending: anyPending,
+          isLastFromMe: m.isMe,
+        );
+      }
+    }
+
+    final list = map.values.toList()
+      ..sort((a, b) => b.lastTimestamp.compareTo(a.lastTimestamp));
+    return list;
+  }
+
+  List<ChatMessage> messagesForPeer(String peerId) {
+    return _chatMessages
+        .where((m) => m.threadId.toLowerCase() == peerId.toLowerCase())
+        .toList();
+  }
+
+  void registerChatPeer(String peerId, {String? peerName}) {
+    final cleanId = peerId.trim();
+    if (cleanId.isEmpty) return;
+    final cleanName = (peerName != null && peerName.trim().isNotEmpty)
+        ? peerName.trim()
+        : (_knownPeers[cleanId] ?? cleanId);
+    _knownPeers[cleanId] = cleanName;
+    notifyListeners();
+  }
+
+  Future<void> clearPeerChat(String peerId) async {
+    _chatMessages.removeWhere(
+      (m) => m.threadId.toLowerCase() == peerId.toLowerCase(),
+    );
+    notifyListeners();
+    await _persistChats();
+  }
+
+  Future<void> flushPendingMessages() async {
+    if (!isConnected) return;
+    final pendingList =
+        _chatMessages.where((m) => m.isMe && m.status == 'pending').toList();
+    if (pendingList.isEmpty) return;
+
+    bool anySent = false;
+    for (final msg in pendingList) {
+      final payload = jsonEncode({
+        'type': 'airlink_chat',
+        'id': msg.id,
+        'senderName': IdentityManager.deviceName,
+        'senderAirId': IdentityManager.airLinkId,
+        'targetAirId': msg.threadId,
+        'text': msg.text,
+        'timestamp': msg.timestamp.toIso8601String(),
+      });
+      try {
+        await _sendRawPacket(payload);
+        msg.status = 'sent';
+        anySent = true;
+      } catch (_) {}
+    }
+
+    if (anySent) {
+      notifyListeners();
+      await _persistChats();
+    }
+  }
+
+  Future<bool> sendChatMessageToPeer({
+    required String peerId,
+    required String peerName,
+    required String text,
+  }) async {
     final trimmed = text.trim();
-    if (trimmed.isEmpty || !isConnected) return false;
+    final cleanPeerId = peerId.trim();
+    if (trimmed.isEmpty || cleanPeerId.isEmpty) return false;
+
+    final resolvedName =
+        peerName.trim().isNotEmpty ? peerName.trim() : cleanPeerId;
+    _knownPeers[cleanPeerId] = resolvedName;
 
     final msgId =
         '${IdentityManager.airLinkId}_${DateTime.now().microsecondsSinceEpoch}';
@@ -752,30 +867,50 @@ class P2PService extends ChangeNotifier {
       'id': msgId,
       'senderName': IdentityManager.deviceName,
       'senderAirId': IdentityManager.airLinkId,
+      'targetAirId': cleanPeerId,
       'text': trimmed,
       'timestamp': now.toIso8601String(),
     });
 
-    try {
-      await _sendRawPacket(payload);
-      _seenMessageIds.add(msgId);
-      _chatMessages.add(
-        ChatMessage(
-          id: msgId,
-          senderName: IdentityManager.deviceName,
-          senderAirId: IdentityManager.airLinkId,
-          text: trimmed,
-          timestamp: now,
-          isMe: true,
-        ),
-      );
-      notifyListeners();
-      await _persistChats();
-      return true;
-    } catch (e) {
-      debugPrint('P2PService sendChatMessage error: $e');
-      return false;
+    String deliveryStatus = 'pending';
+    if (isConnected) {
+      try {
+        await _sendRawPacket(payload);
+        deliveryStatus = 'sent';
+      } catch (e) {
+        debugPrint('P2PService sendChatMessageToPeer queued: $e');
+        deliveryStatus = 'pending';
+      }
     }
+
+    _seenMessageIds.add(msgId);
+    _chatMessages.add(
+      ChatMessage(
+        id: msgId,
+        threadId: cleanPeerId,
+        threadName: resolvedName,
+        senderName: IdentityManager.deviceName,
+        senderAirId: IdentityManager.airLinkId,
+        text: trimmed,
+        timestamp: now,
+        isMe: true,
+        status: deliveryStatus,
+      ),
+    );
+    notifyListeners();
+    await _persistChats();
+    return deliveryStatus == 'sent';
+  }
+
+  Future<bool> sendChatMessage(String text) async {
+    final fallbackId = _knownPeers.keys.isNotEmpty
+        ? _knownPeers.keys.first
+        : (_connectedPeerName ?? 'OFFLINE-PEER');
+    return sendChatMessageToPeer(
+      peerId: fallbackId,
+      peerName: _connectedPeerName ?? fallbackId,
+      text: text,
+    );
   }
 
   Future<String> _resolveSaveDirectory() async {
