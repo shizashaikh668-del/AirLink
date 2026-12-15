@@ -1,11 +1,13 @@
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import '../components/airlink_top_bar.dart';
 import '../components/qr_connect_sheet.dart';
 import '../core/app_theme.dart';
 import '../core/identity_manager.dart';
 import '../services/offline/p2p_service.dart';
+import '../services/offline/sonar_ping_service.dart';
 
 class ProfilePage extends StatefulWidget {
   const ProfilePage({super.key});
@@ -17,11 +19,46 @@ class ProfilePage extends StatefulWidget {
 class _ProfilePageState extends State<ProfilePage> {
   final P2PService _p2p = P2PService.instance;
 
+  String _bioStatus = 'Offline P2P Ready • Instant Transfer';
+  String _roomPin = '';
+  int _avatarThemeIdx = 0;
+
+  static const List<List<Color>> _avatarGradients = [
+    [Color(0xFF0D6EFD), Color(0xFF38BDF8)],
+    [Color(0xFF8B5CF6), Color(0xFFEC4899)],
+    [Color(0xFF10B981), Color(0xFF06B6D4)],
+    [Color(0xFFF59E0B), Color(0xFFEF4444)],
+  ];
+
   @override
   void initState() {
     super.initState();
     _p2p.addListener(_onUpdate);
     IdentityManager.version.addListener(_onUpdate);
+    _loadProfilePrefs();
+  }
+
+  Future<void> _loadProfilePrefs() async {
+    final prefs = await SharedPreferences.getInstance();
+    if (!mounted) return;
+    setState(() {
+      _bioStatus =
+          prefs.getString('airlink_bio') ?? 'Offline P2P Ready • Instant Transfer';
+      _roomPin = prefs.getString('airlink_room_pin') ?? '';
+      _avatarThemeIdx = prefs.getInt('airlink_avatar_theme') ?? 0;
+    });
+  }
+
+  Future<void> _saveProfilePref(String key, String value) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(key, value);
+  }
+
+  Future<void> _cycleAvatarTheme() async {
+    final next = (_avatarThemeIdx + 1) % _avatarGradients.length;
+    setState(() => _avatarThemeIdx = next);
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setInt('airlink_avatar_theme', next);
   }
 
   void _onUpdate() {
@@ -45,6 +82,102 @@ class _ProfilePageState extends State<ProfilePage> {
     return clean.substring(0, math.min(2, clean.length)).toUpperCase();
   }
 
+  void _showEditBioDialog() {
+    final ctrl = TextEditingController(text: _bioStatus);
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: AppTheme.surfaceDark,
+        title: const Text(
+          'Edit Status / Bio',
+          style: TextStyle(color: Colors.white, fontSize: 16),
+        ),
+        content: TextField(
+          controller: ctrl,
+          maxLength: 60,
+          style: const TextStyle(color: Colors.white, fontSize: 13.5),
+          decoration: const InputDecoration(
+            hintText: 'Write your offline status...',
+            hintStyle: TextStyle(color: AppTheme.textMuted),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Cancel'),
+          ),
+          ElevatedButton(
+            onPressed: () async {
+              final val = ctrl.text.trim();
+              if (val.isNotEmpty) {
+                setState(() => _bioStatus = val);
+                await _saveProfilePref('airlink_bio', val);
+              }
+              if (ctx.mounted) Navigator.pop(ctx);
+            },
+            style: ElevatedButton.styleFrom(backgroundColor: AppTheme.brandBlue),
+            child: const Text('Save', style: TextStyle(color: Colors.white)),
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _showRoomPinDialog() {
+    final ctrl = TextEditingController(text: _roomPin);
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: AppTheme.surfaceDark,
+        title: const Text(
+          'Offline Room Security PIN',
+          style: TextStyle(color: Colors.white, fontSize: 16),
+        ),
+        content: TextField(
+          controller: ctrl,
+          keyboardType: TextInputType.number,
+          maxLength: 4,
+          style: const TextStyle(
+            color: Colors.white,
+            fontSize: 18,
+            letterSpacing: 6,
+            fontWeight: FontWeight.w800,
+          ),
+          decoration: const InputDecoration(
+            hintText: '4-digit PIN (leave empty to disable)',
+            hintStyle: TextStyle(
+              color: AppTheme.textMuted,
+              fontSize: 12,
+              letterSpacing: 0,
+            ),
+          ),
+        ),
+        actions: [
+          if (_roomPin.isNotEmpty)
+            TextButton(
+              onPressed: () async {
+                setState(() => _roomPin = '');
+                await _saveProfilePref('airlink_room_pin', '');
+                if (ctx.mounted) Navigator.pop(ctx);
+              },
+              child: const Text('Remove PIN',
+                  style: TextStyle(color: Color(0xFFF87171))),
+            ),
+          ElevatedButton(
+            onPressed: () async {
+              final pin = ctrl.text.trim();
+              setState(() => _roomPin = pin);
+              await _saveProfilePref('airlink_room_pin', pin);
+              if (ctx.mounted) Navigator.pop(ctx);
+            },
+            style: ElevatedButton.styleFrom(backgroundColor: AppTheme.brandBlue),
+            child: const Text('Save PIN', style: TextStyle(color: Colors.white)),
+          ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final totalFiles = _p2p.transferHistory.length;
@@ -52,6 +185,7 @@ class _ProfilePageState extends State<ProfilePage> {
     final pendingCount = _p2p.chatMessages
         .where((m) => m.isMe && m.status == 'pending')
         .length;
+    final grad = _avatarGradients[_avatarThemeIdx % _avatarGradients.length];
 
     return Scaffold(
       appBar: const AirLinkTopBar(title: 'Profile', showIdentityPill: false),
@@ -66,30 +200,50 @@ class _ProfilePageState extends State<ProfilePage> {
               children: [
                 Row(
                   children: [
-                    Container(
-                      width: 64,
-                      height: 64,
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        gradient: const LinearGradient(
-                          colors: [Color(0xFF0D6EFD), Color(0xFF38BDF8)],
-                          begin: Alignment.topLeft,
-                          end: Alignment.bottomRight,
-                        ),
-                        border: Border.all(
-                          color: Colors.white.withValues(alpha: 0.2),
-                          width: 2,
-                        ),
-                      ),
-                      child: Center(
-                        child: Text(
-                          _initialsFor(IdentityManager.deviceName),
-                          style: const TextStyle(
-                            fontSize: 22,
-                            fontWeight: FontWeight.w800,
-                            color: Colors.white,
+                    GestureDetector(
+                      onTap: _cycleAvatarTheme,
+                      child: Stack(
+                        children: [
+                          Container(
+                            width: 66,
+                            height: 66,
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              gradient: LinearGradient(
+                                colors: grad,
+                                begin: Alignment.topLeft,
+                                end: Alignment.bottomRight,
+                              ),
+                              border: Border.all(
+                                color: Colors.white.withValues(alpha: 0.25),
+                                width: 2,
+                              ),
+                            ),
+                            child: Center(
+                              child: Text(
+                                _initialsFor(IdentityManager.deviceName),
+                                style: const TextStyle(
+                                  fontSize: 22,
+                                  fontWeight: FontWeight.w800,
+                                  color: Colors.white,
+                                ),
+                              ),
+                            ),
                           ),
-                        ),
+                          Positioned(
+                            right: 0,
+                            bottom: 0,
+                            child: Container(
+                              padding: const EdgeInsets.all(4),
+                              decoration: const BoxDecoration(
+                                color: AppTheme.surfaceElevated,
+                                shape: BoxShape.circle,
+                              ),
+                              child: const Icon(Icons.palette_rounded,
+                                  size: 12, color: Color(0xFF38BDF8)),
+                            ),
+                          ),
+                        ],
                       ),
                     ),
                     const SizedBox(width: 14),
@@ -107,7 +261,20 @@ class _ProfilePageState extends State<ProfilePage> {
                               color: AppTheme.textPrimary,
                             ),
                           ),
-                          const SizedBox(height: 5),
+                          const SizedBox(height: 3),
+                          GestureDetector(
+                            onTap: _showEditBioDialog,
+                            child: Text(
+                              _bioStatus,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                fontSize: 11.5,
+                                color: AppTheme.textSecondary,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: 6),
                           GestureDetector(
                             onTap: () {
                               Clipboard.setData(
@@ -175,7 +342,7 @@ class _ProfilePageState extends State<ProfilePage> {
                         ),
                         icon: const Icon(Icons.edit_rounded, size: 17),
                         label: const Text(
-                          'Edit Profile & ID',
+                          'Edit Name & ID',
                           style: TextStyle(
                               fontSize: 12.5, fontWeight: FontWeight.w700),
                         ),
@@ -221,7 +388,7 @@ class _ProfilePageState extends State<ProfilePage> {
               ),
               const SizedBox(width: 10),
               _StatCard(
-                label: 'Active Chats',
+                label: 'Threads',
                 value: '$totalChats',
                 icon: Icons.chat_bubble_rounded,
                 color: AppTheme.statusGreen,
@@ -238,7 +405,7 @@ class _ProfilePageState extends State<ProfilePage> {
           const SizedBox(height: 18),
 
           const Text(
-            'Profile & Offline Preferences',
+            'Security & Offline Controls',
             style: TextStyle(
               fontSize: 14.5,
               fontWeight: FontWeight.w700,
@@ -263,7 +430,7 @@ class _ProfilePageState extends State<ProfilePage> {
                     ),
                   ),
                   subtitle: const Text(
-                    'Automatically flush pending messages when peers connect',
+                    'Automatically send pending messages when peers connect',
                     style: TextStyle(
                         fontSize: 11.5, color: AppTheme.textSecondary),
                   ),
@@ -273,11 +440,34 @@ class _ProfilePageState extends State<ProfilePage> {
                   },
                 ),
                 const Divider(height: 1, color: AppTheme.cardBorder),
-                ListTile(
-                  leading: const Icon(Icons.radar_rounded,
-                      color: Color(0xFF60A5FA)),
+                SwitchListTile(
+                  value: SonarPingService.isSoundEnabled,
+                  activeThumbColor: AppTheme.brandBlue,
                   title: const Text(
-                    'Offline Hardware Status',
+                    'Sonar Radar "Tit" Ping Sound',
+                    style: TextStyle(
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w600,
+                      color: AppTheme.textPrimary,
+                    ),
+                  ),
+                  subtitle: const Text(
+                    'Play acoustic sonar tone when a new device appears',
+                    style: TextStyle(
+                        fontSize: 11.5, color: AppTheme.textSecondary),
+                  ),
+                  onChanged: (val) async {
+                    setState(() => SonarPingService.isSoundEnabled = val);
+                    if (val) await SonarPingService.playRadarPing();
+                  },
+                ),
+                const Divider(height: 1, color: AppTheme.cardBorder),
+                ListTile(
+                  onTap: _showRoomPinDialog,
+                  leading: const Icon(Icons.lock_rounded,
+                      color: Color(0xFF38BDF8)),
+                  title: const Text(
+                    'Offline Room Security PIN',
                     style: TextStyle(
                       fontSize: 13.5,
                       fontWeight: FontWeight.w600,
@@ -285,8 +475,30 @@ class _ProfilePageState extends State<ProfilePage> {
                     ),
                   ),
                   subtitle: Text(
-                    _p2p.statusMessage,
+                    _roomPin.isEmpty
+                        ? 'Open room (Tap to set 4-digit PIN)'
+                        : 'Protected with PIN: $_roomPin',
                     style: const TextStyle(
+                        fontSize: 11.5, color: AppTheme.textSecondary),
+                  ),
+                  trailing: const Icon(Icons.chevron_right_rounded,
+                      color: AppTheme.textMuted),
+                ),
+                const Divider(height: 1, color: AppTheme.cardBorder),
+                const ListTile(
+                  leading: Icon(Icons.folder_special_rounded,
+                      color: AppTheme.statusGreen),
+                  title: Text(
+                    'Default Offline Save Path',
+                    style: TextStyle(
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w600,
+                      color: AppTheme.textPrimary,
+                    ),
+                  ),
+                  subtitle: Text(
+                    '/storage/emulated/0/Download/AirLink',
+                    style: TextStyle(
                         fontSize: 11.5, color: AppTheme.textSecondary),
                   ),
                 ),
