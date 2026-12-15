@@ -1,8 +1,8 @@
-﻿import 'package:flutter/material.dart';
+import 'package:flutter/material.dart';
 import '../pages/chats_page.dart';
 import '../pages/files_page.dart';
 import '../pages/home_page.dart';
-import '../pages/settings_page.dart';
+import '../pages/profile_page.dart';
 import '../pages/transfer_page.dart';
 import 'bottom_nav_bar.dart';
 
@@ -29,7 +29,7 @@ class _NavigationShellState extends State<NavigationShell> {
       const TransferPage(),
       const FilesPage(),
       const ChatsPage(),
-      const SettingsPage(),
+      const ProfilePage(),
     ];
 
     return Scaffold(
