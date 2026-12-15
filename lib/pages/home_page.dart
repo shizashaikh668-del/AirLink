@@ -111,7 +111,7 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
             Text(
               alreadyConnected
                   ? 'Connected via Wi-Fi Direct'
-                  : 'MAC: ${device.deviceAddress} ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â¢ Tap Connect to pair',
+                  : 'MAC: ${device.deviceAddress} ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€šÃ‚Â¢ Tap Connect to pair',
               style: TextStyle(
                 fontSize: 12,
                 color: alreadyConnected
@@ -301,7 +301,20 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
                   icon: Icons.radar_rounded,
                   label: _p2p.isScanning ? 'Scanning...' : 'Scan Nearby',
                   isActive: _p2p.isScanning,
-                  onTap: () => _p2p.startDiscovery(),
+                  onTap: () async {
+                      final ready = await _p2p.prepareForTransfer(isReceiver: false);
+                      if (!ready && context.mounted) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(
+                            content: Text(
+                              _p2p.statusMessage,
+                              style: const TextStyle(color: Colors.white),
+                            ),
+                            backgroundColor: const Color(0xFF1E293B),
+                          ),
+                        );
+                      }
+                    },
                 ),
               ),
             ],
@@ -407,7 +420,20 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
                   // Center Signal Node (Tap to rescan)
                   Center(
                     child: GestureDetector(
-                      onTap: () => _p2p.startDiscovery(),
+                      onTap: () async {
+                      final ready = await _p2p.prepareForTransfer(isReceiver: false);
+                      if (!ready && context.mounted) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(
+                            content: Text(
+                              _p2p.statusMessage,
+                              style: const TextStyle(color: Colors.white),
+                            ),
+                            backgroundColor: const Color(0xFF1E293B),
+                          ),
+                        );
+                      }
+                    },
                       child: Column(
                         mainAxisSize: MainAxisSize.min,
                         children: [

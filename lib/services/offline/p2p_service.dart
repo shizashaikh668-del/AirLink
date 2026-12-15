@@ -198,23 +198,73 @@ class P2PService extends ChangeNotifier {
     }
   }
 
-  Future<bool> ensureHardwareAndPermissions() async {
-    final granted = await ensureHardwareAndPermissions();
+    Future<bool> ensureHardwareAndPermissions({bool showPrompts = true}) async {
+    final granted = await requestRequiredPermissions();
     if (!granted) return false;
 
     final helper = _client ?? FlutterP2pClient(username: _advertisedLabel);
     try {
-      if (!await helper.checkWifiEnabled()) {
-        await helper.enableWifiServices();
-      }
-      if (!await helper.checkLocationEnabled()) {
-        await helper.enableLocationServices();
-      }
+      // 1. Check & trigger Bluetooth ON dialog
       if (!await helper.checkBluetoothEnabled()) {
-        await helper.enableBluetoothServices();
+        if (showPrompts) {
+          _statusMessage = 'Turning on Bluetooth...';
+          notifyListeners();
+          await helper.enableBluetoothServices();
+          await Future.delayed(const Duration(milliseconds: 600));
+        }
       }
-    } catch (_) {}
+
+      // 2. Check & trigger Location (GPS) ON dialog (required for Wi-Fi Direct)
+      if (!await helper.checkLocationEnabled()) {
+        if (showPrompts) {
+          _statusMessage = 'Please allow GPS / Location to find nearby phones...';
+          notifyListeners();
+          await helper.enableLocationServices();
+          await Future.delayed(const Duration(milliseconds: 600));
+        }
+      }
+
+      // 3. Check & trigger Wi-Fi ON panel
+      if (!await helper.checkWifiEnabled()) {
+        if (showPrompts) {
+          _statusMessage = 'Please turn ON Wi-Fi for high-speed transfer...';
+          notifyListeners();
+          await helper.enableWifiServices();
+          await Future.delayed(const Duration(milliseconds: 600));
+        }
+      }
+
+      final wifiOk = await helper.checkWifiEnabled();
+      final locOk = await helper.checkLocationEnabled();
+      if (!wifiOk || !locOk) {
+        _statusMessage = !wifiOk
+            ? 'Turn ON Wi-Fi toggle once to continue'
+            : 'Turn ON Location (GPS) toggle once to continue';
+        notifyListeners();
+        return false;
+      }
+    } catch (e) {
+      debugPrint('ensureHardwareAndPermissions check: $e');
+    }
     return true;
+  }
+
+  /// One-tap entry for Send or Receive: enables Wi-Fi/GPS/BT and opens Radar or Hotspot+QR
+  Future<bool> prepareForTransfer({required bool isReceiver}) async {
+    final ready = await ensureHardwareAndPermissions(showPrompts: true);
+    if (!ready) return false;
+
+    if (isReceiver) {
+      if (!_isHosting) {
+        await startHosting();
+      }
+      return _isHosting;
+    } else {
+      if (!isConnected && !_isScanning) {
+        await startDiscovery();
+      }
+      return true;
+    }
   }
 
   Future<bool> requestRequiredPermissions() async {
