@@ -1,4 +1,7 @@
+import 'dart:io';
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import '../components/live_html_preview_page.dart';
 import '../core/app_theme.dart';
 import '../services/offline/p2p_service.dart';
 
@@ -20,6 +23,8 @@ class _ChatDetailPageState extends State<ChatDetailPage> {
   final P2PService _p2p = P2PService.instance;
   final TextEditingController _msgController = TextEditingController();
   final ScrollController _scrollController = ScrollController();
+
+  static const String _filePrefix = '::AIRLINK_FILE::';
 
   @override
   void initState() {
@@ -64,7 +69,7 @@ class _ChatDetailPageState extends State<ChatDetailPage> {
       text: text,
     );
 
-    if (!sentNow && mounted) {
+    if (!sentNow && mounted && widget.peerId != 'SAVED-SELF') {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text(
@@ -78,22 +83,63 @@ class _ChatDetailPageState extends State<ChatDetailPage> {
     }
   }
 
+  Future<void> _attachHtmlOrProjectFile() async {
+    final result = await FilePicker.platform.pickFiles(allowMultiple: false);
+    if (result == null || result.files.isEmpty) return;
+    final picked = result.files.first;
+    final path = picked.path;
+    if (path == null) return;
+
+    final file = File(path);
+    if (!await file.exists()) return;
+
+    // Copy into persistent AirLink vault folder so Live Preview always works offline
+    final vaultDir = Directory('/storage/emulated/0/Download/AirLink/Projects');
+    String savedPath = path;
+    try {
+      if (!await vaultDir.exists()) {
+        await vaultDir.create(recursive: true);
+      }
+      final dest = File('${vaultDir.path}/${picked.name}');
+      await file.copy(dest.path);
+      savedPath = dest.path;
+    } catch (_) {}
+
+    await _p2p.sendChatMessageToPeer(
+      peerId: widget.peerId,
+      peerName: widget.peerName,
+      text: '$_filePrefix${picked.name}|$savedPath',
+    );
+
+    if (_p2p.isConnected && widget.peerId != 'SAVED-SELF') {
+      await _p2p.sendFiles([File(savedPath)]);
+    }
+  }
+
   String _formatTime(DateTime dt) {
     final h = dt.hour.toString().padLeft(2, '0');
     final m = dt.minute.toString().padLeft(2, '0');
     return '$h:$m';
   }
 
+  bool _isPreviewableFile(String fileName) {
+    final lower = fileName.toLowerCase();
+    return lower.endsWith('.html') ||
+        lower.endsWith('.htm') ||
+        lower.endsWith('.css') ||
+        lower.endsWith('.js') ||
+        lower.endsWith('.json') ||
+        lower.endsWith('.md') ||
+        lower.endsWith('.dart') ||
+        lower.endsWith('.py') ||
+        lower.endsWith('.txt');
+  }
+
   @override
   Widget build(BuildContext context) {
     final messages = _p2p.messagesForPeer(widget.peerId);
-    final isPeerOnline = _p2p.isConnected &&
-        ((_p2p.connectedPeerName ?? '')
-                .toLowerCase()
-                .contains(widget.peerId.toLowerCase()) ||
-            (_p2p.connectedPeerName ?? '')
-                .toLowerCase()
-                .contains(widget.peerName.toLowerCase()));
+    final isProject = widget.peerId.startsWith('PRJ-');
+    final isSavedSelf = widget.peerId == 'SAVED-SELF';
 
     return Scaffold(
       appBar: AppBar(
@@ -104,15 +150,14 @@ class _ChatDetailPageState extends State<ChatDetailPage> {
             CircleAvatar(
               radius: 18,
               backgroundColor: const Color(0x260D6EFD),
-              child: Text(
-                widget.peerName.isNotEmpty
-                    ? widget.peerName[0].toUpperCase()
-                    : 'A',
-                style: const TextStyle(
-                  fontSize: 15,
-                  fontWeight: FontWeight.w800,
-                  color: Color(0xFF60A5FA),
-                ),
+              child: Icon(
+                isProject
+                    ? Icons.folder_special_rounded
+                    : (isSavedSelf
+                        ? Icons.bookmark_added_rounded
+                        : Icons.person_rounded),
+                size: 18,
+                color: const Color(0xFF60A5FA),
               ),
             ),
             const SizedBox(width: 10),
@@ -131,16 +176,16 @@ class _ChatDetailPageState extends State<ChatDetailPage> {
                     ),
                   ),
                   Text(
-                    isPeerOnline
-                        ? 'Connected Offline • ${widget.peerId}'
-                        : 'ID: ${widget.peerId} • Offline Queue Ready',
+                    isProject
+                        ? 'Project Workspace • Attach HTML for Live Preview'
+                        : (isSavedSelf
+                            ? 'Personal Vault • Live HTML & Code Runner'
+                            : 'ID: ${widget.peerId} • Offline Queue Ready'),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: 11,
-                      color: isPeerOnline
-                          ? AppTheme.statusGreen
-                          : AppTheme.textSecondary,
+                    style: const TextStyle(
+                      fontSize: 10.5,
+                      color: AppTheme.textSecondary,
                     ),
                   ),
                 ],
@@ -149,31 +194,32 @@ class _ChatDetailPageState extends State<ChatDetailPage> {
           ],
         ),
         actions: [
-          IconButton(
-            onPressed: () async {
-              if (!_p2p.isConnected) {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(
-                    content: Text(
-                      'Connect nearby first to start offline voice call',
-                      style: TextStyle(color: Colors.white),
+          if (!isSavedSelf)
+            IconButton(
+              onPressed: () async {
+                if (!_p2p.isConnected) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(
+                      content: Text(
+                        'Connect nearby first to start offline voice call',
+                        style: TextStyle(color: Colors.white),
+                      ),
+                      backgroundColor: Color(0xFF1E293B),
                     ),
-                    backgroundColor: Color(0xFF1E293B),
-                  ),
-                );
-                return;
-              }
-              await _p2p.startVoiceCall();
-            },
-            icon: const Icon(Icons.call_rounded,
-                color: AppTheme.statusGreen, size: 21),
-            tooltip: 'Offline Voice Call',
-          ),
+                  );
+                  return;
+                }
+                await _p2p.startVoiceCall();
+              },
+              icon: const Icon(Icons.call_rounded,
+                  color: AppTheme.statusGreen, size: 21),
+              tooltip: 'Offline Voice Call',
+            ),
           if (messages.isNotEmpty)
             IconButton(
               onPressed: () => _p2p.clearPeerChat(widget.peerId),
               icon: const Icon(Icons.delete_outline_rounded, size: 20),
-              tooltip: 'Clear Chat',
+              tooltip: 'Clear Thread',
             ),
         ],
       ),
@@ -187,25 +233,25 @@ class _ChatDetailPageState extends State<ChatDetailPage> {
                       child: Column(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          const Icon(Icons.lock_clock_rounded,
-                              size: 40, color: AppTheme.textMuted),
+                          const Icon(Icons.html_rounded,
+                              size: 46, color: Color(0xFF38BDF8)),
                           const SizedBox(height: 10),
                           Text(
-                            'Chat with ${widget.peerName} (${widget.peerId})',
+                            widget.peerName,
                             textAlign: TextAlign.center,
                             style: const TextStyle(
-                              fontSize: 14,
-                              fontWeight: FontWeight.w600,
-                              color: AppTheme.textSecondary,
+                              fontSize: 14.5,
+                              fontWeight: FontWeight.w700,
+                              color: AppTheme.textPrimary,
                             ),
                           ),
-                          const SizedBox(height: 4),
+                          const SizedBox(height: 6),
                           const Text(
-                            'Send a message anytime — if disconnected, it stays Pending and auto-sends when nearby!',
+                            'Tap the paperclip (📎) button below to save any .html, .css, .js, or code file and run its Live Preview offline!',
                             textAlign: TextAlign.center,
                             style: TextStyle(
-                              fontSize: 11.5,
-                              color: AppTheme.textMuted,
+                              fontSize: 12,
+                              color: AppTheme.textSecondary,
                             ),
                           ),
                         ],
@@ -218,7 +264,20 @@ class _ChatDetailPageState extends State<ChatDetailPage> {
                     itemCount: messages.length,
                     itemBuilder: (context, index) {
                       final msg = messages[index];
-                      final isPending = msg.isMe && msg.status == 'pending';
+                      final isPending =
+                          msg.isMe && msg.status == 'pending' && !isSavedSelf;
+                      final isAttachedFile = msg.text.startsWith(_filePrefix);
+
+                      String attachedName = '';
+                      String attachedPath = '';
+                      if (isAttachedFile) {
+                        final payload = msg.text.substring(_filePrefix.length);
+                        final splitIdx = payload.indexOf('|');
+                        if (splitIdx != -1) {
+                          attachedName = payload.substring(0, splitIdx);
+                          attachedPath = payload.substring(splitIdx + 1);
+                        }
+                      }
 
                       return Align(
                         alignment: msg.isMe
@@ -227,7 +286,7 @@ class _ChatDetailPageState extends State<ChatDetailPage> {
                         child: Container(
                           margin: const EdgeInsets.only(bottom: 10),
                           constraints: BoxConstraints(
-                            maxWidth: MediaQuery.of(context).size.width * 0.78,
+                            maxWidth: MediaQuery.of(context).size.width * 0.80,
                           ),
                           padding: const EdgeInsets.symmetric(
                             horizontal: 13,
@@ -252,13 +311,75 @@ class _ChatDetailPageState extends State<ChatDetailPage> {
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Text(
-                                msg.text,
-                                style: const TextStyle(
-                                  fontSize: 13.5,
-                                  color: Colors.white,
+                              if (isAttachedFile) ...[
+                                Row(
+                                  children: [
+                                    const Icon(Icons.code_rounded,
+                                        size: 20, color: Colors.white),
+                                    const SizedBox(width: 8),
+                                    Expanded(
+                                      child: Text(
+                                        attachedName,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: const TextStyle(
+                                          fontSize: 13,
+                                          fontWeight: FontWeight.w700,
+                                          color: Colors.white,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
                                 ),
-                              ),
+                                if (_isPreviewableFile(attachedName)) ...[
+                                  const SizedBox(height: 8),
+                                  SizedBox(
+                                    width: double.infinity,
+                                    child: ElevatedButton.icon(
+                                      onPressed: () {
+                                        Navigator.push(
+                                          context,
+                                          MaterialPageRoute(
+                                            builder: (_) => LiveHtmlPreviewPage(
+                                              filePath: attachedPath,
+                                              fileName: attachedName,
+                                            ),
+                                          ),
+                                        );
+                                      },
+                                      style: ElevatedButton.styleFrom(
+                                        backgroundColor:
+                                            Colors.black.withValues(alpha: 0.35),
+                                        foregroundColor: Colors.white,
+                                        padding: const EdgeInsets.symmetric(
+                                            vertical: 8),
+                                        shape: RoundedRectangleBorder(
+                                          borderRadius:
+                                              BorderRadius.circular(10),
+                                        ),
+                                      ),
+                                      icon: const Icon(
+                                          Icons.play_circle_fill_rounded,
+                                          size: 16,
+                                          color: Color(0xFF38BDF8)),
+                                      label: const Text(
+                                        'Live Preview',
+                                        style: TextStyle(
+                                          fontSize: 12,
+                                          fontWeight: FontWeight.w700,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ] else
+                                Text(
+                                  msg.text,
+                                  style: const TextStyle(
+                                    fontSize: 13.5,
+                                    color: Colors.white,
+                                  ),
+                                ),
                               const SizedBox(height: 4),
                               Row(
                                 mainAxisSize: MainAxisSize.min,
@@ -272,7 +393,7 @@ class _ChatDetailPageState extends State<ChatDetailPage> {
                                           : AppTheme.textMuted,
                                     ),
                                   ),
-                                  if (msg.isMe) ...[
+                                  if (msg.isMe && !isSavedSelf) ...[
                                     const SizedBox(width: 5),
                                     Icon(
                                       isPending
@@ -305,11 +426,11 @@ class _ChatDetailPageState extends State<ChatDetailPage> {
                   ),
           ),
 
-          // Message Input Bar
+          // Input Bar with Paperclip (Attach HTML/Code File) + Send
           SafeArea(
             top: false,
             child: Container(
-              padding: const EdgeInsets.fromLTRB(12, 8, 12, 10),
+              padding: const EdgeInsets.fromLTRB(10, 8, 12, 10),
               decoration: const BoxDecoration(
                 color: AppTheme.surfaceDark,
                 border: Border(
@@ -318,6 +439,12 @@ class _ChatDetailPageState extends State<ChatDetailPage> {
               ),
               child: Row(
                 children: [
+                  IconButton(
+                    onPressed: _attachHtmlOrProjectFile,
+                    icon: const Icon(Icons.attach_file_rounded,
+                        color: Color(0xFF60A5FA), size: 22),
+                    tooltip: 'Save/Send HTML or Code File for Live Preview',
+                  ),
                   Expanded(
                     child: Container(
                       padding: const EdgeInsets.symmetric(horizontal: 14),
@@ -335,7 +462,7 @@ class _ChatDetailPageState extends State<ChatDetailPage> {
                         ),
                         decoration: const InputDecoration(
                           border: InputBorder.none,
-                          hintText: 'Message...',
+                          hintText: 'Write note or message...',
                           hintStyle: TextStyle(
                             fontSize: 13,
                             color: AppTheme.textMuted,

@@ -554,6 +554,30 @@
       "languageVersion": "3.13"
     },
     {
+      "name": "webview_flutter",
+      "rootUri": "file:///C:/Users/mdsaj/AppData/Local/Pub/Cache/hosted/pub.dev/webview_flutter-4.14.1",
+      "packageUri": "lib/",
+      "languageVersion": "3.10"
+    },
+    {
+      "name": "webview_flutter_android",
+      "rootUri": "file:///C:/Users/mdsaj/AppData/Local/Pub/Cache/hosted/pub.dev/webview_flutter_android-4.14.1",
+      "packageUri": "lib/",
+      "languageVersion": "3.12"
+    },
+    {
+      "name": "webview_flutter_platform_interface",
+      "rootUri": "file:///C:/Users/mdsaj/AppData/Local/Pub/Cache/hosted/pub.dev/webview_flutter_platform_interface-2.15.1",
+      "packageUri": "lib/",
+      "languageVersion": "3.9"
+    },
+    {
+      "name": "webview_flutter_wkwebview",
+      "rootUri": "file:///C:/Users/mdsaj/AppData/Local/Pub/Cache/hosted/pub.dev/webview_flutter_wkwebview-3.27.2",
+      "packageUri": "lib/",
+      "languageVersion": "3.13"
+    },
+    {
       "name": "win32",
       "rootUri": "file:///C:/Users/mdsaj/AppData/Local/Pub/Cache/hosted/pub.dev/win32-5.15.0",
       "packageUri": "lib/",
