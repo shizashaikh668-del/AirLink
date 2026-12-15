@@ -8,6 +8,7 @@ import 'package:permission_handler/permission_handler.dart';
 import 'package:record/record.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../../core/identity_manager.dart';
+import 'sonar_ping_service.dart';
 import '../../models/chat_message.dart';
 import '../../models/transfer_record.dart';
 
@@ -55,6 +56,7 @@ class P2PService extends ChangeNotifier {
   String? _hostPsk;
 
   final List<BleDiscoveredDevice> _discoveredDevices = [];
+  final Set<String> _announcedRadarAddresses = {};
   List<P2pClientInfo> _groupClients = [];
 
   final List<ActiveTransferTask> _activeTasks = [];
@@ -335,9 +337,18 @@ class P2PService extends ChangeNotifier {
       await _scanSub?.cancel();
       _scanSub = await _client!.startScan(
         (devices) {
+          bool hasNewSignal = false;
+          for (final d in devices) {
+            if (_announcedRadarAddresses.add(d.deviceAddress)) {
+              hasNewSignal = true;
+            }
+          }
           _discoveredDevices
             ..clear()
             ..addAll(devices);
+          if (hasNewSignal) {
+            SonarPingService.playRadarPing();
+          }
           _statusMessage = devices.isEmpty
               ? 'Scanning nearby devices...'
               : '${devices.length} nearby device(s) found';
