@@ -1,6 +1,6 @@
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
-import 'transfer_page.dart';
+import '../components/inline_media_browser.dart';
 import 'package:flutter_p2p_connection/flutter_p2p_connection.dart';
 import '../components/airlink_top_bar.dart';
 import '../components/qr_connect_sheet.dart';
@@ -24,6 +24,7 @@ class _HomePageState extends State<HomePage>
   final TextEditingController _searchController = TextEditingController();
   late final AnimationController _radarSweepController;
   String _searchQuery = '';
+  String? _activeInlineCategory;
 
   @override
   void initState() {
@@ -102,7 +103,7 @@ class _HomePageState extends State<HomePage>
               ),
               const SizedBox(height: 4),
               Text(
-                'Signal Detected â€¢ ${device.deviceAddress}',
+                'Signal Detected Ã¢â‚¬Â¢ ${device.deviceAddress}',
                 style: const TextStyle(
                   fontSize: 11.5,
                   color: AppTheme.statusGreen,
@@ -196,11 +197,17 @@ class _HomePageState extends State<HomePage>
               size: 20,
               color: _p2p.isHosting ? AppTheme.statusGreen : Colors.white,
             ),
-            tooltip: 'Host Group Room (2â€“10)',
+            tooltip: 'Host Group Room (2Ã¢â‚¬â€œ10)',
           ),
         ],
       ),
-      body: ListView(
+      body: _activeInlineCategory != null
+          ? InlineMediaBrowser(
+              initialCategory: _activeInlineCategory!,
+              onCloseToRadar: () => setState(() => _activeInlineCategory = null),
+              onSwitchTab: widget.onSwitchTab,
+            )
+          : ListView(
         padding: const EdgeInsets.fromLTRB(16, 6, 16, 24),
         children: [
           // Dual Cyber Glass Action Cards: Send Files | Receive / Host
@@ -640,8 +647,9 @@ class _HomePageState extends State<HomePage>
                   padding: const EdgeInsets.symmetric(horizontal: 3),
                   child: GestureDetector(
                     onTap: () {
-                      TransferPage.openCategory(cat.label);
-                      widget.onSwitchTab(1);
+                      setState(() {
+                        _activeInlineCategory = cat.label;
+                      });
                     },
                     child: Container(
                       padding: const EdgeInsets.symmetric(
@@ -762,7 +770,7 @@ class _HomePageState extends State<HomePage>
                   SizedBox(width: 12),
                   Expanded(
                     child: Text(
-                      'Sonar scanning nearby phones automatically â€” you will hear a "tit" ping when a signal is detected.',
+                      'Sonar scanning nearby phones automatically Ã¢â‚¬â€ you will hear a "tit" ping when a signal is detected.',
                       style: TextStyle(
                         fontSize: 11.5,
                         color: AppTheme.textSecondary,
