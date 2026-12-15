@@ -7,9 +7,19 @@ import '../services/offline/p2p_service.dart';
 
 class QrConnectSheet extends StatefulWidget {
   final int initialTab; // 0 = Scan QR, 1 = My QR
-  const QrConnectSheet({super.key, this.initialTab = 0});
+  final ValueChanged<int>? onSwitchTab;
 
-  static Future<void> show(BuildContext context, {int initialTab = 0}) {
+  const QrConnectSheet({
+    super.key,
+    this.initialTab = 0,
+    this.onSwitchTab,
+  });
+
+  static Future<void> show(
+    BuildContext context, {
+    int initialTab = 0,
+    ValueChanged<int>? onSwitchTab,
+  }) {
     return showModalBottomSheet(
       context: context,
       isScrollControlled: true,
@@ -17,7 +27,133 @@ class QrConnectSheet extends StatefulWidget {
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
       ),
-      builder: (_) => QrConnectSheet(initialTab: initialTab),
+      builder: (_) => QrConnectSheet(
+        initialTab: initialTab,
+        onSwitchTab: onSwitchTab,
+      ),
+    );
+  }
+
+  static void showConnectedActionPopup(
+    BuildContext context, {
+    required String peerName,
+    ValueChanged<int>? onSwitchTab,
+  }) {
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: AppTheme.surfaceDark,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (ctx) => Padding(
+        padding: const EdgeInsets.fromLTRB(20, 14, 20, 28),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: 40,
+              height: 4,
+              decoration: BoxDecoration(
+                color: AppTheme.cardBorder,
+                borderRadius: BorderRadius.circular(2),
+              ),
+            ),
+            const SizedBox(height: 16),
+            Container(
+              width: 52,
+              height: 52,
+              decoration: const BoxDecoration(
+                shape: BoxShape.circle,
+                color: AppTheme.statusGreenBg,
+              ),
+              child: const Icon(
+                Icons.check_circle_rounded,
+                color: AppTheme.statusGreen,
+                size: 30,
+              ),
+            ),
+            const SizedBox(height: 12),
+            Text(
+              peerName,
+              textAlign: TextAlign.center,
+              style: const TextStyle(
+                fontSize: 17,
+                fontWeight: FontWeight.w800,
+                color: Colors.white,
+              ),
+            ),
+            const SizedBox(height: 4),
+            const Text(
+              'Connected Offline • Choose an action',
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+                color: AppTheme.statusGreen,
+              ),
+            ),
+            const SizedBox(height: 20),
+            Row(
+              children: [
+                Expanded(
+                  child: ElevatedButton.icon(
+                    onPressed: () {
+                      Navigator.pop(ctx);
+                      onSwitchTab?.call(1);
+                    },
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: AppTheme.brandBlue,
+                      foregroundColor: Colors.white,
+                      padding: const EdgeInsets.symmetric(vertical: 13),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                    ),
+                    icon: const Icon(Icons.swap_horiz_rounded, size: 18),
+                    label: const Text('Share'),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: ElevatedButton.icon(
+                    onPressed: () {
+                      Navigator.pop(ctx);
+                      onSwitchTab?.call(3);
+                    },
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: AppTheme.surfaceElevated,
+                      foregroundColor: Colors.white,
+                      padding: const EdgeInsets.symmetric(vertical: 13),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                        side: const BorderSide(color: AppTheme.cardBorder),
+                      ),
+                    ),
+                    icon: const Icon(Icons.chat_bubble_rounded, size: 17),
+                    label: const Text('Chats'),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                ElevatedButton.icon(
+                  onPressed: () async {
+                    Navigator.pop(ctx);
+                    await P2PService.instance.startVoiceCall();
+                  },
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: AppTheme.statusGreen,
+                    foregroundColor: Colors.white,
+                    padding: const EdgeInsets.symmetric(vertical: 13, horizontal: 14),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                  ),
+                  icon: const Icon(Icons.call_rounded, size: 18),
+                  label: const Text('Call'),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
     );
   }
 
@@ -29,6 +165,7 @@ class _QrConnectSheetState extends State<QrConnectSheet> {
   final P2PService _p2p = P2PService.instance;
   late int _tabIndex;
   bool _isProcessingScan = false;
+  String? _scanFeedback;
 
   @override
   void initState() {
@@ -55,26 +192,28 @@ class _QrConnectSheetState extends State<QrConnectSheet> {
     final raw = capture.barcodes.firstOrNull?.rawValue;
     if (raw == null || raw.isEmpty) return;
 
-    setState(() => _isProcessingScan = true);
+    setState(() {
+      _isProcessingScan = true;
+      _scanFeedback = 'QR Detected! Connecting offline...';
+    });
+
     final ok = await _p2p.connectWithQrPayload(raw);
     if (!mounted) return;
 
     if (ok) {
+      final peer = _p2p.connectedPeerName ?? 'Offline Peer';
+      final switchTab = widget.onSwitchTab;
       Navigator.pop(context);
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('Paired with ${_p2p.connectedPeerName ?? "Peer"}!'),
-          backgroundColor: AppTheme.surfaceElevated,
-        ),
+      QrConnectSheet.showConnectedActionPopup(
+        context,
+        peerName: peer,
+        onSwitchTab: switchTab,
       );
     } else {
-      setState(() => _isProcessingScan = false);
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(_p2p.statusMessage),
-          backgroundColor: AppTheme.surfaceElevated,
-        ),
-      );
+      setState(() {
+        _isProcessingScan = false;
+        _scanFeedback = _p2p.statusMessage;
+      });
     }
   }
 
@@ -100,7 +239,6 @@ class _QrConnectSheetState extends State<QrConnectSheet> {
           ),
           const SizedBox(height: 16),
 
-          // Tab Switcher: Scan QR | My QR
           Container(
             padding: const EdgeInsets.all(4),
             decoration: BoxDecoration(
@@ -177,11 +315,16 @@ class _QrConnectSheetState extends State<QrConnectSheet> {
                 child: Stack(
                   fit: StackFit.expand,
                   children: [
-                    MobileScanner(onDetect: _onDetect),
+                    MobileScanner(
+                      controller: MobileScannerController(
+                        detectionSpeed: DetectionSpeed.noDuplicates,
+                      ),
+                      onDetect: _onDetect,
+                    ),
                     Center(
                       child: Container(
-                        width: 170,
-                        height: 170,
+                        width: 180,
+                        height: 180,
                         decoration: BoxDecoration(
                           borderRadius: BorderRadius.circular(16),
                           border: Border.all(
@@ -193,7 +336,7 @@ class _QrConnectSheetState extends State<QrConnectSheet> {
                     ),
                     if (_isProcessingScan)
                       Container(
-                        color: Colors.black.withValues(alpha: 0.65),
+                        color: Colors.black.withValues(alpha: 0.7),
                         child: const Center(
                           child: CircularProgressIndicator(
                             color: AppTheme.brandBlue,
@@ -205,10 +348,16 @@ class _QrConnectSheetState extends State<QrConnectSheet> {
               ),
             ),
             const SizedBox(height: 12),
-            const Text(
-              'Point camera at friend\'s AirLink QR to connect instantly',
+            Text(
+              _scanFeedback ?? 'Point camera at friend\'s AirLink QR to connect',
               textAlign: TextAlign.center,
-              style: TextStyle(fontSize: 12, color: AppTheme.textSecondary),
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+                color: _scanFeedback != null
+                    ? const Color(0xFF60A5FA)
+                    : AppTheme.textSecondary,
+              ),
             ),
           ] else ...[
             Container(
@@ -220,7 +369,7 @@ class _QrConnectSheetState extends State<QrConnectSheet> {
               child: QrImageView(
                 data: _p2p.buildCurrentQrPayload(),
                 version: QrVersions.auto,
-                size: 200,
+                size: 205,
                 eyeStyle: const QrEyeStyle(
                   eyeShape: QrEyeShape.square,
                   color: Color(0xFF0A0F18),
@@ -244,12 +393,13 @@ class _QrConnectSheetState extends State<QrConnectSheet> {
             Text(
               _p2p.isHosting
                   ? 'Hotspot Active • Ready for instant QR scan'
-                  : 'Preparing Wi-Fi Direct hotspot...',
+                  : _p2p.statusMessage,
+              textAlign: TextAlign.center,
               style: TextStyle(
                 fontSize: 11.5,
                 color: _p2p.isHosting
                     ? AppTheme.statusGreen
-                    : AppTheme.textSecondary,
+                    : const Color(0xFFFBBF24),
               ),
             ),
           ],

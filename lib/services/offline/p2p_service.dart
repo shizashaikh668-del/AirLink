@@ -180,6 +180,39 @@ class P2PService extends ChangeNotifier {
     await prefs.remove(_chatPrefsKey);
   }
 
+    Future<void> refreshIdentity() async {
+    _isInitialized = false;
+    if (_isHosting) {
+      await stopHosting();
+      await startHosting();
+    } else {
+      await stopDiscovery();
+      _client = FlutterP2pClient(username: _advertisedLabel);
+      await _client!.initialize();
+      _isInitialized = true;
+      await startDiscovery();
+    }
+  }
+
+  Future<bool> ensureHardwareAndPermissions() async {
+    final granted = await ensureHardwareAndPermissions();
+    if (!granted) return false;
+
+    final helper = _client ?? FlutterP2pClient(username: _advertisedLabel);
+    try {
+      if (!await helper.checkWifiEnabled()) {
+        await helper.enableWifiServices();
+      }
+      if (!await helper.checkLocationEnabled()) {
+        await helper.enableLocationServices();
+      }
+      if (!await helper.checkBluetoothEnabled()) {
+        await helper.enableBluetoothServices();
+      }
+    } catch (_) {}
+    return true;
+  }
+
   Future<bool> requestRequiredPermissions() async {
     final statuses = await [
       Permission.nearbyWifiDevices,
@@ -211,7 +244,7 @@ class P2PService extends ChangeNotifier {
 
   Future<void> initAndStartRadar() async {
     await loadLocalStorage();
-    final granted = await requestRequiredPermissions();
+    final granted = await ensureHardwareAndPermissions();
     if (!granted) return;
 
     if (!_isInitialized) {
@@ -287,7 +320,7 @@ class P2PService extends ChangeNotifier {
   }
 
   Future<void> startHosting() async {
-    final granted = await requestRequiredPermissions();
+    final granted = await ensureHardwareAndPermissions();
     if (!granted) return;
 
     await stopDiscovery();
@@ -396,6 +429,7 @@ class P2PService extends ChangeNotifier {
       final psk = decoded['psk'] as String? ?? '';
 
       if (ssid.isNotEmpty && psk.isNotEmpty) {
+        await ensureHardwareAndPermissions();
         await stopDiscovery();
         _isConnecting = true;
         _statusMessage = 'Pairing with $peerName via QR...';

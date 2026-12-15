@@ -1,127 +1,192 @@
-﻿import 'package:flutter/material.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../core/app_icons.dart';
 import '../core/app_theme.dart';
 import '../core/identity_manager.dart';
+import '../services/offline/p2p_service.dart';
 
 class AirLinkTopBar extends StatelessWidget implements PreferredSizeWidget {
-  final String title;
-  final bool showIdentityPill;
+  final String? title;
   final List<Widget>? actions;
+  final bool showIdentityPill;
 
   const AirLinkTopBar({
     super.key,
-    this.title = 'AirLink',
-    this.showIdentityPill = true,
+    this.title,
     this.actions,
+    this.showIdentityPill = true,
   });
 
   @override
-  Widget build(BuildContext context) {
-    final airLinkId = IdentityManager.airLinkId.isNotEmpty 
-        ? IdentityManager.airLinkId 
-        : 'AIR-0000-000';
+  Size get preferredSize => const Size.fromHeight(62);
 
-    return AppBar(
-      automaticallyImplyLeading: false,
-      backgroundColor: AppTheme.bgBlack,
-      elevation: 0,
-      scrolledUnderElevation: 0,
-      titleSpacing: 16,
-      title: Row(
-        children: [
-          // Left: Brand Logo PNG & App Branding
-          AppIcons.brandLogo(size: 34, borderRadius: 8),
-          const SizedBox(width: 10),
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(
-                title,
-                style: const TextStyle(
-                  fontSize: 18,
-                  fontWeight: FontWeight.w800,
-                  color: AppTheme.textPrimary,
-                  letterSpacing: 0.3,
-                ),
-              ),
-              const SizedBox(height: 2),
-              Row(
-                children: [
-                  Container(
-                    width: 7,
-                    height: 7,
-                    decoration: const BoxDecoration(
-                      color: AppTheme.statusGreen,
-                      shape: BoxShape.circle,
-                    ),
-                  ),
-                  const SizedBox(width: 5),
-                  const Text(
-                    'Offline Ready',
-                    style: TextStyle(
-                      fontSize: 10,
-                      fontWeight: FontWeight.w600,
-                      color: AppTheme.statusGreen,
-                    ),
-                  ),
-                ],
-              ),
-            ],
-          ),
-          const Spacer(),
+  static void showEditIdentityDialog(BuildContext context) {
+    final idCtrl = TextEditingController(text: IdentityManager.airLinkId);
+    final nameCtrl = TextEditingController(text: IdentityManager.deviceName);
 
-          // Center/Middle: Copyable Identity Pill (AIR-XXXX-XXX)
-          if (showIdentityPill)
-            GestureDetector(
-              onTap: () {
-                Clipboard.setData(ClipboardData(text: airLinkId));
-                ScaffoldMessenger.of(context).showSnackBar(
-                  SnackBar(
-                    content: Text('ID Copied: $airLinkId'),
-                    backgroundColor: AppTheme.brandBlue,
-                    duration: const Duration(seconds: 1),
-                    behavior: SnackBarBehavior.floating,
-                    margin: const EdgeInsets.all(12),
-                  ),
-                );
-              },
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                decoration: BoxDecoration(
-                  color: AppTheme.surfaceDark,
-                  borderRadius: BorderRadius.circular(20),
-                  border: Border.all(color: AppTheme.cardBorder),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      airLinkId,
-                      style: const TextStyle(
-                        fontSize: 11,
-                        fontWeight: FontWeight.bold,
-                        color: AppTheme.textPrimary,
-                        letterSpacing: 0.5,
-                      ),
-                    ),
-                    const SizedBox(width: 4),
-                    const Icon(
-                      Icons.copy,
-                      size: 11,
-                      color: AppTheme.textSecondary,
-                    ),
-                  ],
-                ),
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: AppTheme.surfaceDark,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+        title: const Text(
+          'Customize AirLink ID & Name',
+          style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: Colors.white),
+        ),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextField(
+              controller: idCtrl,
+              style: const TextStyle(color: Colors.white, fontSize: 14),
+              decoration: InputDecoration(
+                labelText: 'Custom AirLink ID (e.g. Sajid125)',
+                labelStyle: const TextStyle(color: AppTheme.textSecondary, fontSize: 12),
+                filled: true,
+                fillColor: AppTheme.surfaceElevated,
+                border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
               ),
             ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: nameCtrl,
+              style: const TextStyle(color: Colors.white, fontSize: 14),
+              decoration: InputDecoration(
+                labelText: 'Device / Display Name',
+                labelStyle: const TextStyle(color: AppTheme.textSecondary, fontSize: 12),
+                filled: true,
+                fillColor: AppTheme.surfaceElevated,
+                border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Cancel', style: TextStyle(color: AppTheme.textSecondary)),
+          ),
+          ElevatedButton(
+            onPressed: () async {
+              await IdentityManager.setCustomAirLinkId(idCtrl.text);
+              await IdentityManager.setDeviceName(nameCtrl.text);
+              await P2PService.instance.refreshIdentity();
+              if (ctx.mounted) Navigator.pop(ctx);
+              if (context.mounted) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(
+                    content: Text(
+                      'Saved: ${IdentityManager.deviceName} (${IdentityManager.airLinkId})',
+                      style: const TextStyle(color: Colors.white),
+                    ),
+                    backgroundColor: const Color(0xFF1E293B),
+                  ),
+                );
+              }
+            },
+            style: ElevatedButton.styleFrom(
+              backgroundColor: AppTheme.brandBlue,
+              foregroundColor: Colors.white,
+            ),
+            child: const Text('Save'),
+          ),
         ],
       ),
-      actions: actions ?? [],
     );
   }
 
   @override
-  Size get preferredSize => const Size.fromHeight(kToolbarHeight);
+  Widget build(BuildContext context) {
+    return ValueListenableBuilder<int>(
+      valueListenable: IdentityManager.version,
+      builder: (context, _, __) {
+        return AppBar(
+          automaticallyImplyLeading: false,
+          titleSpacing: 16,
+          title: Row(
+            children: [
+              AppIcons.svg(AppIcons.brandLogoPath, size: 28),
+              const SizedBox(width: 10),
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    title ?? 'AirLink',
+                    style: const TextStyle(
+                      fontSize: 18,
+                      fontWeight: FontWeight.w800,
+                      color: AppTheme.textPrimary,
+                      letterSpacing: -0.3,
+                    ),
+                  ),
+                  const Row(
+                    children: [
+                      Icon(Icons.circle, size: 7, color: AppTheme.statusGreen),
+                      SizedBox(width: 5),
+                      Text(
+                        'Offline Ready',
+                        style: TextStyle(
+                          fontSize: 10.5,
+                          fontWeight: FontWeight.w600,
+                          color: AppTheme.statusGreen,
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+              const Spacer(),
+              if (showIdentityPill)
+                GestureDetector(
+                  onTap: () => showEditIdentityDialog(context),
+                  onLongPress: () {
+                    Clipboard.setData(ClipboardData(text: IdentityManager.airLinkId));
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(
+                        content: Text(
+                          'Copied AirLink ID: ${IdentityManager.airLinkId}',
+                          style: const TextStyle(color: Colors.white),
+                        ),
+                        backgroundColor: const Color(0xFF1E293B),
+                        duration: const Duration(seconds: 2),
+                      ),
+                    );
+                  },
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                    decoration: BoxDecoration(
+                      color: AppTheme.surfaceElevated,
+                      borderRadius: BorderRadius.circular(20),
+                      border: Border.all(color: AppTheme.cardBorder),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        ConstrainedBox(
+                          constraints: const BoxConstraints(maxWidth: 110),
+                          child: Text(
+                            IdentityManager.airLinkId,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w700,
+                              color: AppTheme.textPrimary,
+                              letterSpacing: 0.3,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 5),
+                        const Icon(Icons.edit_rounded, size: 12, color: Color(0xFF60A5FA)),
+                      ],
+                    ),
+                  ),
+                ),
+            ],
+          ),
+          actions: actions,
+        );
+      },
+    );
+  }
 }

@@ -55,7 +55,7 @@ class _ChatsPageState extends State<ChatsPage> {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text('Connect to a peer or Group Room on Home Radar first!'),
-          backgroundColor: AppTheme.surfaceElevated,
+          backgroundColor: Color(0xFF1E293B),
         ),
       );
       return;
@@ -86,7 +86,7 @@ class _ChatsPageState extends State<ChatsPage> {
                 ScaffoldMessenger.of(context).showSnackBar(
                   const SnackBar(
                     content: Text('Connect to a peer on Home Radar first!'),
-                    backgroundColor: AppTheme.surfaceElevated,
+                    backgroundColor: Color(0xFF1E293B),
                   ),
                 );
                 return;
@@ -140,7 +140,7 @@ class _ChatsPageState extends State<ChatsPage> {
                       Text(
                         _p2p.isConnected
                             ? (_p2p.connectedPeerName ?? 'Offline Room')
-                            : 'Offline Chat & Group Room (2â€“10)',
+                            : 'Offline Chat & Group Room (2-10)',
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: const TextStyle(
@@ -152,7 +152,7 @@ class _ChatsPageState extends State<ChatsPage> {
                       const SizedBox(height: 2),
                       Text(
                         _p2p.isConnected
-                            ? '$roomCount device(s) active â€¢ Zero Internet'
+                            ? '$roomCount device(s) active Ã¢â‚¬Â¢ Zero Internet'
                             : 'Pair devices on Home Radar to chat without SIM/Wi-Fi',
                         style: TextStyle(
                           fontSize: 11,
@@ -239,7 +239,7 @@ class _ChatsPageState extends State<ChatsPage> {
                               if (!msg.isMe) ...[
                                 Text(
                                   msg.senderAirId.isNotEmpty
-                                      ? '${msg.senderName} â€¢ ${msg.senderAirId}'
+                                      ? '${msg.senderName} Ã¢â‚¬Â¢ ${msg.senderAirId}'
                                       : msg.senderName,
                                   style: const TextStyle(
                                     fontSize: 10.5,

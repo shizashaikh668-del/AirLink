@@ -111,7 +111,7 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
             Text(
               alreadyConnected
                   ? 'Connected via Wi-Fi Direct'
-                  : 'MAC: ${device.deviceAddress} Ã¢â‚¬Â¢ Tap Connect to pair',
+                  : 'MAC: ${device.deviceAddress} ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â¢ Tap Connect to pair',
               style: TextStyle(
                 fontSize: 12,
                 color: alreadyConnected
@@ -128,16 +128,23 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
                     Navigator.pop(ctx);
                     final ok = await _p2p.connectToDevice(device);
                     if (!mounted) return;
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(
-                        content: Text(
-                          ok
-                              ? 'Connected to ${device.deviceName}!'
-                              : 'Failed to connect. Make sure other phone has AirLink open.',
+                    if (ok) {
+                      QrConnectSheet.showConnectedActionPopup(
+                        context,
+                        peerName: device.deviceName,
+                        onSwitchTab: widget.onSwitchTab,
+                      );
+                    } else {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(
+                          content: Text(
+                            _p2p.statusMessage,
+                            style: const TextStyle(color: Colors.white),
+                          ),
+                          backgroundColor: const Color(0xFF1E293B),
                         ),
-                        backgroundColor: AppTheme.surfaceElevated,
-                      ),
-                    );
+                      );
+                    }
                   },
                   style: ElevatedButton.styleFrom(
                     backgroundColor: AppTheme.brandBlue,
@@ -245,7 +252,7 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
       appBar: AirLinkTopBar(
         actions: [
           IconButton(
-            onPressed: () => QrConnectSheet.show(context, initialTab: 0),
+            onPressed: () => QrConnectSheet.show(context, initialTab: 0, onSwitchTab: widget.onSwitchTab),
             icon: AppIcons.svg(AppIcons.qrScan, size: 20),
             tooltip: 'Scan QR',
           ),

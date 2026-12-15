@@ -1,5 +1,6 @@
-﻿import 'dart:convert';
+import 'dart:convert';
 import 'dart:math';
+import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'app_constants.dart';
 
@@ -11,6 +12,8 @@ class IdentityManager {
   static const String _keyRoomPin = 'airlink_room_pin';
   static const String _keyAutoReconnect = 'airlink_auto_reconnect';
 
+  static final ValueNotifier<int> version = ValueNotifier<int>(0);
+
   static String _cachedId = '';
   static String _cachedName = 'Android Phone';
   static String _cachedPin = '';
@@ -21,7 +24,6 @@ class IdentityManager {
   static String get roomPin => _cachedPin;
   static bool get autoReconnect => _autoReconnect;
 
-  /// Initialize or load permanent AirLink ID on app startup
   static Future<void> init() async {
     final prefs = await SharedPreferences.getInstance();
     String? savedId = prefs.getString(_keyAirLinkId);
@@ -45,12 +47,22 @@ class IdentityManager {
     return '${AppConstants.idPrefix}-$digits-$suffix';
   }
 
+  static Future<void> setCustomAirLinkId(String customId) async {
+    final clean = customId.trim().replaceAll(RegExp(r'\s+'), '');
+    if (clean.isEmpty) return;
+    _cachedId = clean;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_keyAirLinkId, clean);
+    version.value++;
+  }
+
   static Future<void> setDeviceName(String name) async {
     final trimmed = name.trim();
     if (trimmed.isEmpty) return;
     _cachedName = trimmed;
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(_keyDeviceName, trimmed);
+    version.value++;
   }
 
   static Future<void> setRoomPin(String pin) async {
@@ -65,7 +77,6 @@ class IdentityManager {
     await prefs.setBool(_keyAutoReconnect, enabled);
   }
 
-  /// Generates QR code payload for 2-second pairing
   static String buildQrPayload({String? localIp}) {
     return jsonEncode({
       'app': AppConstants.appName,
