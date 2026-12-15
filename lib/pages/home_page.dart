@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
+import 'transfer_page.dart';
 import 'package:flutter_p2p_connection/flutter_p2p_connection.dart';
 import '../components/airlink_top_bar.dart';
 import '../components/qr_connect_sheet.dart';
@@ -101,7 +102,7 @@ class _HomePageState extends State<HomePage>
               ),
               const SizedBox(height: 4),
               Text(
-                'Signal Detected • ${device.deviceAddress}',
+                'Signal Detected â€¢ ${device.deviceAddress}',
                 style: const TextStyle(
                   fontSize: 11.5,
                   color: AppTheme.statusGreen,
@@ -164,11 +165,10 @@ class _HomePageState extends State<HomePage>
     }).toList();
 
     final categories = [
-      (icon: AppIcons.videos, label: 'Videos'),
       (icon: AppIcons.gallery, label: 'Gallery'),
       (icon: AppIcons.music, label: 'Music'),
-      (icon: AppIcons.apps, label: 'Apps'),
       (icon: AppIcons.docs, label: 'Docs'),
+      (icon: AppIcons.apps, label: 'Apps'),
     ];
 
     return Scaffold(
@@ -196,7 +196,7 @@ class _HomePageState extends State<HomePage>
               size: 20,
               color: _p2p.isHosting ? AppTheme.statusGreen : Colors.white,
             ),
-            tooltip: 'Host Group Room (2–10)',
+            tooltip: 'Host Group Room (2â€“10)',
           ),
         ],
       ),
@@ -639,7 +639,10 @@ class _HomePageState extends State<HomePage>
                 child: Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 3),
                   child: GestureDetector(
-                    onTap: () => widget.onSwitchTab(1),
+                    onTap: () {
+                      TransferPage.openCategory(cat.label);
+                      widget.onSwitchTab(1);
+                    },
                     child: Container(
                       padding: const EdgeInsets.symmetric(
                           vertical: 9, horizontal: 4),
@@ -759,7 +762,7 @@ class _HomePageState extends State<HomePage>
                   SizedBox(width: 12),
                   Expanded(
                     child: Text(
-                      'Sonar scanning nearby phones automatically — you will hear a "tit" ping when a signal is detected.',
+                      'Sonar scanning nearby phones automatically â€” you will hear a "tit" ping when a signal is detected.',
                       style: TextStyle(
                         fontSize: 11.5,
                         color: AppTheme.textSecondary,

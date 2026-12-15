@@ -13,6 +13,14 @@ import '../services/offline/p2p_service.dart';
 class TransferPage extends StatefulWidget {
   const TransferPage({super.key});
 
+  /// Shared category selector so Home chips open Gallery / Music / Docs / Apps directly
+  static final ValueNotifier<String> requestedCategory =
+      ValueNotifier<String>('Gallery');
+
+  static void openCategory(String category) {
+    requestedCategory.value = category;
+  }
+
   @override
   State<TransferPage> createState() => _TransferPageState();
 }
@@ -20,8 +28,11 @@ class TransferPage extends StatefulWidget {
 class _TransferPageState extends State<TransferPage> {
   final P2PService _p2p = P2PService.instance;
 
-  // Tabs: Photos, Videos, Music, Apps, Queue
-  String _activeTab = 'Photos';
+  // Main Tabs: Gallery, Music, Docs, Apps, Queue
+  String _activeTab = 'Gallery';
+  // Gallery Sub-filters: All, Images, Videos (Latest first)
+  String _galleryFilter = 'All';
+
   bool _isLoadingMedia = false;
   bool _permissionDenied = false;
 
@@ -36,7 +47,13 @@ class _TransferPageState extends State<TransferPage> {
   void initState() {
     super.initState();
     _p2p.addListener(_onUpdate);
-    _loadCategoryContent('Photos');
+    TransferPage.requestedCategory.addListener(_onExternalCategoryRequest);
+    _loadCategoryContent(TransferPage.requestedCategory.value);
+  }
+
+  void _onExternalCategoryRequest() {
+    if (!mounted) return;
+    _loadCategoryContent(TransferPage.requestedCategory.value);
   }
 
   void _onUpdate() {
@@ -45,13 +62,16 @@ class _TransferPageState extends State<TransferPage> {
 
   @override
   void dispose() {
+    TransferPage.requestedCategory.removeListener(_onExternalCategoryRequest);
     _p2p.removeListener(_onUpdate);
     super.dispose();
   }
 
-  Future<void> _loadCategoryContent(String tab) async {
+  Future<void> _loadCategoryContent(String tab, {String? gallerySubFilter}) async {
+    final targetGalleryFilter = gallerySubFilter ?? _galleryFilter;
     setState(() {
       _activeTab = tab;
+      _galleryFilter = targetGalleryFilter;
       _isLoadingMedia = true;
       _permissionDenied = false;
     });
@@ -61,7 +81,8 @@ class _TransferPageState extends State<TransferPage> {
       return;
     }
 
-    if (tab == 'Photos' || tab == 'Videos') {
+    if (tab == 'Gallery') {
+      // Triggers native Android "Allow all / Allow limited / Only this time" dialog
       final PermissionState ps = await PhotoManager.requestPermissionExtend();
       if (!ps.isAuth && !ps.hasAccess) {
         if (!mounted) return;
@@ -72,17 +93,30 @@ class _TransferPageState extends State<TransferPage> {
         return;
       }
 
-      final requestType =
-          tab == 'Photos' ? RequestType.image : RequestType.video;
+      final RequestType requestType = switch (targetGalleryFilter) {
+        'Images' => RequestType.image,
+        'Videos' => RequestType.video,
+        _ => RequestType.common, // All (Images + Videos together)
+      };
+
+      // Sort by createDate / modifiedDate descending so latest items appear first
+      final filterOption = FilterOptionGroup(
+        orders: [
+          const OrderOption(type: OrderOptionType.createDate, asc: false),
+          const OrderOption(type: OrderOptionType.updateDate, asc: false),
+        ],
+      );
+
       final albums = await PhotoManager.getAssetPathList(
         type: requestType,
         onlyAll: true,
+        filterOption: filterOption,
       );
 
       if (albums.isNotEmpty) {
         final recentAssets = await albums.first.getAssetListPaged(
           page: 0,
-          size: 120,
+          size: 200,
         );
         if (!mounted) return;
         setState(() {
@@ -99,24 +133,65 @@ class _TransferPageState extends State<TransferPage> {
       return;
     }
 
-    // Scan Download/AirLink & Download folder directly in-app for Music / Apps (APK)
-    await [Permission.audio, Permission.storage].request();
+    // Request audio / storage runtime permission for Music, Docs, and Apps
+    if (tab == 'Music') {
+      final audioStatus = await Permission.audio.request();
+      final storageStatus = await Permission.storage.request();
+      if (audioStatus.isDenied &&
+          audioStatus.isPermanentlyDenied &&
+          storageStatus.isDenied) {
+        if (!mounted) return;
+        setState(() {
+          _isLoadingMedia = false;
+          _permissionDenied = true;
+        });
+        return;
+      }
+    } else {
+      await [
+        Permission.storage,
+        Permission.manageExternalStorage,
+      ].request();
+    }
+
     final found = <File>[];
-    final dirsToScan = [
+    final dirsToScan = <Directory>[
       Directory('/storage/emulated/0/Download'),
+      Directory('/storage/emulated/0/Documents'),
       Directory('/storage/emulated/0/Music'),
+      Directory('/storage/emulated/0/Recordings'),
+      Directory('/storage/emulated/0/Bluetooth'),
+      Directory('/storage/emulated/0/Android/media/com.whatsapp/WhatsApp/Media/WhatsApp Documents'),
+      Directory('/storage/emulated/0/Android/media/com.whatsapp/WhatsApp/Media/WhatsApp Audio'),
     ];
+
+    const musicExts = {'mp3', 'wav', 'aac', 'm4a', 'flac', 'ogg', 'opus'};
+    const docExts = {
+      'pdf',
+      'doc',
+      'docx',
+      'xls',
+      'xlsx',
+      'ppt',
+      'pptx',
+      'txt',
+      'csv',
+      'zip',
+      'rar',
+    };
+    const appExts = {'apk', 'xapk', 'apks'};
 
     for (final dir in dirsToScan) {
       try {
         if (await dir.exists()) {
-          await for (final entity in dir.list(followLinks: false)) {
+          await for (final entity in dir.list(recursive: false, followLinks: false)) {
             if (entity is File) {
               final ext = entity.path.split('.').last.toLowerCase();
-              if (tab == 'Music' &&
-                  ['mp3', 'wav', 'aac', 'm4a', 'flac', 'ogg'].contains(ext)) {
+              if (tab == 'Music' && musicExts.contains(ext)) {
                 found.add(entity);
-              } else if (tab == 'Apps' && ['apk', 'xapk'].contains(ext)) {
+              } else if (tab == 'Docs' && docExts.contains(ext)) {
+                found.add(entity);
+              } else if (tab == 'Apps' && appExts.contains(ext)) {
                 found.add(entity);
               }
             }
@@ -124,6 +199,15 @@ class _TransferPageState extends State<TransferPage> {
         }
       } catch (_) {}
     }
+
+    // Sort internal storage files by latest modified first
+    found.sort((a, b) {
+      try {
+        return b.lastModifiedSync().compareTo(a.lastModifiedSync());
+      } catch (_) {
+        return 0;
+      }
+    });
 
     if (!mounted) return;
     setState(() {
@@ -144,12 +228,29 @@ class _TransferPageState extends State<TransferPage> {
     return bytes;
   }
 
+  String _formatDuration(int seconds) {
+    final m = (seconds ~/ 60).toString().padLeft(2, '0');
+    final s = (seconds % 60).toString().padLeft(2, '0');
+    return '$m:$s';
+  }
+
+  String _formatFileSize(File file) {
+    try {
+      return TransferRecord.formatBytes(file.lengthSync());
+    } catch (_) {
+      return '';
+    }
+  }
+
   Future<void> _sendSelectedItems() async {
     if (!_p2p.isConnected) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('Connect to a nearby phone on Home Radar first!'),
-          backgroundColor: AppTheme.surfaceElevated,
+          content: Text(
+            'Connect to a nearby phone on Home Radar first!',
+            style: TextStyle(color: Colors.white),
+          ),
+          backgroundColor: Color(0xFF1E293B),
         ),
       );
       return;
@@ -185,13 +286,16 @@ class _TransferPageState extends State<TransferPage> {
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
-        content: Text('Sending $count item(s) to ${_p2p.connectedPeerName ?? "peer"}'),
-        backgroundColor: AppTheme.surfaceElevated,
+        content: Text(
+          'Sending $count item(s) to ${_p2p.connectedPeerName ?? "peer"}',
+          style: const TextStyle(color: Colors.white),
+        ),
+        backgroundColor: const Color(0xFF1E293B),
       ),
     );
   }
 
-  Future<void> _openDocumentBrowserFallback() async {
+  Future<void> _openStoragePickerFallback() async {
     final result = await FilePicker.platform.pickFiles(allowMultiple: true);
     if (result == null || result.files.isEmpty) return;
     final files = result.files
@@ -203,8 +307,11 @@ class _TransferPageState extends State<TransferPage> {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('Connect to a nearby phone on Home Radar first!'),
-          backgroundColor: AppTheme.surfaceElevated,
+          content: Text(
+            'Connect to a nearby phone on Home Radar first!',
+            style: TextStyle(color: Colors.white),
+          ),
+          backgroundColor: Color(0xFF1E293B),
         ),
       );
       return;
@@ -217,11 +324,11 @@ class _TransferPageState extends State<TransferPage> {
   Widget build(BuildContext context) {
     final totalSelected = _selectedAssetIds.length + _selectedFilePaths.length;
     final tabs = [
-      {'label': 'Photos', 'icon': AppIcons.gallery, 'color': const Color(0xFF22C55E)},
-      {'label': 'Videos', 'icon': AppIcons.videos, 'color': const Color(0xFF0D6EFD)},
+      {'label': 'Gallery', 'icon': AppIcons.gallery, 'color': const Color(0xFF22C55E)},
       {'label': 'Music', 'icon': AppIcons.music, 'color': const Color(0xFFF59E0B)},
+      {'label': 'Docs', 'icon': AppIcons.docs, 'color': const Color(0xFF38BDF8)},
       {'label': 'Apps', 'icon': AppIcons.apps, 'color': const Color(0xFF8B5CF6)},
-      {'label': 'Queue', 'icon': AppIcons.transfer, 'color': const Color(0xFF38BDF8)},
+      {'label': 'Queue', 'icon': AppIcons.transfer, 'color': const Color(0xFF60A5FA)},
     ];
 
     return Scaffold(
@@ -229,9 +336,9 @@ class _TransferPageState extends State<TransferPage> {
         title: 'Transfer',
         actions: [
           IconButton(
-            onPressed: _openDocumentBrowserFallback,
-            icon: AppIcons.svg(AppIcons.docs, size: 20),
-            tooltip: 'Browse Documents / Folders',
+            onPressed: _openStoragePickerFallback,
+            icon: const Icon(Icons.folder_open_rounded, size: 21),
+            tooltip: 'Browse Internal Storage',
           ),
         ],
       ),
@@ -242,14 +349,14 @@ class _TransferPageState extends State<TransferPage> {
               foregroundColor: Colors.white,
               icon: const Icon(Icons.send_rounded, size: 19),
               label: Text(
-                'Send ($totalSelected)',
+                'Send Now ($totalSelected)',
                 style: const TextStyle(fontWeight: FontWeight.w700),
               ),
             )
           : null,
       body: Column(
         children: [
-          // Compact Connection Banner
+          // Connection Status Banner
           Container(
             margin: const EdgeInsets.fromLTRB(16, 8, 16, 6),
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
@@ -270,7 +377,7 @@ class _TransferPageState extends State<TransferPage> {
                   child: Text(
                     _p2p.isConnected
                         ? 'Connected: ${_p2p.connectedPeerName ?? "Offline Peer"}'
-                        : 'Not connected • Select media below or pair on Home',
+                        : 'Select items below • Pair on Home Radar to send',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
@@ -301,7 +408,7 @@ class _TransferPageState extends State<TransferPage> {
             ),
           ),
 
-          // In-App Category Tabs (No external pop-up)
+          // Main Category Pills: Gallery (First), Music, Docs, Apps, Queue
           SizedBox(
             height: 46,
             child: ListView.separated(
@@ -352,10 +459,48 @@ class _TransferPageState extends State<TransferPage> {
             ),
           ),
 
-          // Main In-App Media Browser Area
-          Expanded(
-            child: _buildBodyContent(),
-          ),
+          // Gallery Sub-Categories: All | Images | Videos (Latest first)
+          if (_activeTab == 'Gallery')
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 4, 16, 6),
+              child: Row(
+                children: ['All', 'Images', 'Videos'].map((sub) {
+                  final selectedSub = _galleryFilter == sub;
+                  return Padding(
+                    padding: const EdgeInsets.only(right: 8),
+                    child: GestureDetector(
+                      onTap: () => _loadCategoryContent('Gallery', gallerySubFilter: sub),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+                        decoration: BoxDecoration(
+                          color: selectedSub
+                              ? const Color(0x260D6EFD)
+                              : AppTheme.surfaceElevated,
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(
+                            color: selectedSub
+                                ? AppTheme.brandBlue
+                                : AppTheme.cardBorder,
+                          ),
+                        ),
+                        child: Text(
+                          sub,
+                          style: TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w700,
+                            color: selectedSub
+                                ? const Color(0xFF60A5FA)
+                                : AppTheme.textSecondary,
+                          ),
+                        ),
+                      ),
+                    ),
+                  );
+                }).toList(),
+              ),
+            ),
+
+          Expanded(child: _buildBodyContent()),
         ],
       ),
     );
@@ -367,7 +512,7 @@ class _TransferPageState extends State<TransferPage> {
       if (tasks.isEmpty) {
         return const Center(
           child: Text(
-            'No active transfers yet.\nSelect Photos or Videos and tap Send.',
+            'No active transfers yet.\nSelect items from Gallery, Music, Docs, or Apps and tap Send.',
             textAlign: TextAlign.center,
             style: TextStyle(fontSize: 13, color: AppTheme.textSecondary),
           ),
@@ -462,22 +607,32 @@ class _TransferPageState extends State<TransferPage> {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              const Icon(Icons.photo_library_outlined,
+              const Icon(Icons.lock_open_rounded,
                   size: 42, color: AppTheme.textMuted),
               const SizedBox(height: 10),
-              const Text(
-                'Allow Gallery Permission to view Photos & Videos inside AirLink',
+              Text(
+                'Allow $_activeTab access to view internal storage items',
                 textAlign: TextAlign.center,
-                style: TextStyle(fontSize: 13, color: AppTheme.textSecondary),
+                style: const TextStyle(fontSize: 13, color: AppTheme.textSecondary),
               ),
               const SizedBox(height: 14),
-              ElevatedButton(
-                onPressed: () => PhotoManager.openSetting(),
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: AppTheme.brandBlue,
-                  foregroundColor: Colors.white,
-                ),
-                child: const Text('Grant Gallery Access'),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  ElevatedButton(
+                    onPressed: () => _loadCategoryContent(_activeTab),
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: AppTheme.brandBlue,
+                      foregroundColor: Colors.white,
+                    ),
+                    child: const Text('Ask Permission'),
+                  ),
+                  const SizedBox(width: 10),
+                  OutlinedButton(
+                    onPressed: () => openAppSettings(),
+                    child: const Text('App Settings'),
+                  ),
+                ],
               ),
             ],
           ),
@@ -485,18 +640,18 @@ class _TransferPageState extends State<TransferPage> {
       );
     }
 
-    if (_activeTab == 'Photos' || _activeTab == 'Videos') {
+    if (_activeTab == 'Gallery') {
       if (_mediaAssets.isEmpty) {
         return Center(
           child: Text(
-            'No $_activeTab found on device',
+            'No $_galleryFilter found in Gallery',
             style: const TextStyle(fontSize: 13, color: AppTheme.textSecondary),
           ),
         );
       }
 
       return GridView.builder(
-        padding: const EdgeInsets.fromLTRB(16, 8, 16, 85),
+        padding: const EdgeInsets.fromLTRB(16, 4, 16, 85),
         gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
           crossAxisCount: 3,
           crossAxisSpacing: 6,
@@ -506,6 +661,7 @@ class _TransferPageState extends State<TransferPage> {
         itemBuilder: (context, index) {
           final asset = _mediaAssets[index];
           final selected = _selectedAssetIds.contains(asset.id);
+          final isVideo = asset.type == AssetType.video;
 
           return GestureDetector(
             onTap: () {
@@ -533,14 +689,16 @@ class _TransferPageState extends State<TransferPage> {
                       }
                       return Container(
                         color: AppTheme.surfaceElevated,
-                        child: const Icon(
-                          Icons.image_outlined,
+                        child: Icon(
+                          isVideo
+                              ? Icons.videocam_outlined
+                              : Icons.image_outlined,
                           color: AppTheme.textMuted,
                         ),
                       );
                     },
                   ),
-                  if (_activeTab == 'Videos')
+                  if (isVideo)
                     Positioned(
                       left: 6,
                       bottom: 6,
@@ -548,7 +706,7 @@ class _TransferPageState extends State<TransferPage> {
                         padding: const EdgeInsets.symmetric(
                             horizontal: 5, vertical: 2),
                         decoration: BoxDecoration(
-                          color: Colors.black.withValues(alpha: 0.72),
+                          color: Colors.black.withValues(alpha: 0.74),
                           borderRadius: BorderRadius.circular(6),
                         ),
                         child: Row(
@@ -557,7 +715,7 @@ class _TransferPageState extends State<TransferPage> {
                             const Icon(Icons.play_arrow_rounded,
                                 size: 12, color: Colors.white),
                             Text(
-                              '${asset.duration}s',
+                              _formatDuration(asset.duration),
                               style: const TextStyle(
                                 fontSize: 9.5,
                                 color: Colors.white,
@@ -599,20 +757,25 @@ class _TransferPageState extends State<TransferPage> {
       );
     }
 
-    // Music / Apps (APK) in-app list
+    // Music, Docs, and Apps (APK) in-app list
     if (_localDeviceFiles.isEmpty) {
       return Center(
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
             Text(
-              'No $_activeTab found in Downloads',
+              'No $_activeTab files found in quick folders',
               style: const TextStyle(fontSize: 13, color: AppTheme.textSecondary),
             ),
             const SizedBox(height: 10),
-            OutlinedButton(
-              onPressed: _openDocumentBrowserFallback,
-              child: const Text('Browse All Folders'),
+            ElevatedButton.icon(
+              onPressed: _openStoragePickerFallback,
+              style: ElevatedButton.styleFrom(
+                backgroundColor: AppTheme.brandBlue,
+                foregroundColor: Colors.white,
+              ),
+              icon: const Icon(Icons.folder_open_rounded, size: 18),
+              label: const Text('Browse Internal Storage'),
             ),
           ],
         ),
@@ -626,7 +789,20 @@ class _TransferPageState extends State<TransferPage> {
       itemBuilder: (context, index) {
         final file = _localDeviceFiles[index];
         final name = file.uri.pathSegments.last;
+        final sizeText = _formatFileSize(file);
         final selected = _selectedFilePaths.contains(file.path);
+
+        final IconData itemIcon = switch (_activeTab) {
+          'Music' => Icons.music_note_rounded,
+          'Docs' => Icons.description_rounded,
+          _ => Icons.android_rounded,
+        };
+        final Color itemColor = switch (_activeTab) {
+          'Music' => const Color(0xFFF59E0B),
+          'Docs' => const Color(0xFF38BDF8),
+          _ => const Color(0xFF8B5CF6),
+        };
+
         return GestureDetector(
           onTap: () {
             setState(() {
@@ -648,25 +824,41 @@ class _TransferPageState extends State<TransferPage> {
             ),
             child: Row(
               children: [
-                Icon(
-                  _activeTab == 'Music'
-                      ? Icons.music_note_rounded
-                      : Icons.android_rounded,
-                  color: _activeTab == 'Music'
-                      ? const Color(0xFFF59E0B)
-                      : const Color(0xFF8B5CF6),
+                Container(
+                  width: 38,
+                  height: 38,
+                  decoration: BoxDecoration(
+                    color: itemColor.withValues(alpha: 0.14),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: Icon(itemIcon, color: itemColor, size: 20),
                 ),
                 const SizedBox(width: 12),
                 Expanded(
-                  child: Text(
-                    name,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w600,
-                      color: AppTheme.textPrimary,
-                    ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600,
+                          color: AppTheme.textPrimary,
+                        ),
+                      ),
+                      if (sizeText.isNotEmpty) ...[
+                        const SizedBox(height: 2),
+                        Text(
+                          sizeText,
+                          style: const TextStyle(
+                            fontSize: 11,
+                            color: AppTheme.textSecondary,
+                          ),
+                        ),
+                      ],
+                    ],
                   ),
                 ),
                 Icon(
