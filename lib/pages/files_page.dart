@@ -20,6 +20,8 @@ class AirLinkNote {
   final double lineSpacing;
   final String textAlign; // 'left', 'center', 'right'
   final bool isPinned;
+  final bool isFavorite;
+  final String lockPin; // 4-digit PIN if locked, empty if unlocked
   final bool isHtmlCode;
   final DateTime updatedAt;
 
@@ -34,9 +36,46 @@ class AirLinkNote {
     this.lineSpacing = 1.5,
     this.textAlign = 'left',
     this.isPinned = false,
+    this.isFavorite = false,
+    this.lockPin = '',
     this.isHtmlCode = false,
     required this.updatedAt,
   });
+
+  bool get isLocked => lockPin.isNotEmpty;
+
+  AirLinkNote copyWith({
+    String? title,
+    String? content,
+    String? docType,
+    String? fontFamily,
+    int? textColorValue,
+    int? bgColorValue,
+    double? lineSpacing,
+    String? textAlign,
+    bool? isPinned,
+    bool? isFavorite,
+    String? lockPin,
+    bool? isHtmlCode,
+    DateTime? updatedAt,
+  }) {
+    return AirLinkNote(
+      id: id,
+      title: title ?? this.title,
+      content: content ?? this.content,
+      docType: docType ?? this.docType,
+      fontFamily: fontFamily ?? this.fontFamily,
+      textColorValue: textColorValue ?? this.textColorValue,
+      bgColorValue: bgColorValue ?? this.bgColorValue,
+      lineSpacing: lineSpacing ?? this.lineSpacing,
+      textAlign: textAlign ?? this.textAlign,
+      isPinned: isPinned ?? this.isPinned,
+      isFavorite: isFavorite ?? this.isFavorite,
+      lockPin: lockPin ?? this.lockPin,
+      isHtmlCode: isHtmlCode ?? this.isHtmlCode,
+      updatedAt: updatedAt ?? this.updatedAt,
+    );
+  }
 
   Map<String, dynamic> toJson() => {
         'id': id,
@@ -49,6 +88,8 @@ class AirLinkNote {
         'lineSpacing': lineSpacing,
         'textAlign': textAlign,
         'isPinned': isPinned,
+        'isFavorite': isFavorite,
+        'lockPin': lockPin,
         'isHtmlCode': isHtmlCode,
         'updatedAt': updatedAt.toIso8601String(),
       };
@@ -65,6 +106,8 @@ class AirLinkNote {
         lineSpacing: (json['lineSpacing'] as num?)?.toDouble() ?? 1.5,
         textAlign: json['textAlign'] as String? ?? 'left',
         isPinned: json['isPinned'] as bool? ?? false,
+        isFavorite: json['isFavorite'] as bool? ?? false,
+        lockPin: json['lockPin'] as String? ?? '',
         isHtmlCode: json['isHtmlCode'] as bool? ?? false,
         updatedAt: DateTime.tryParse(json['updatedAt'] as String? ?? '') ??
             DateTime.now(),
@@ -86,6 +129,8 @@ class FilesPage extends StatefulWidget {
 
 class _FilesPageState extends State<FilesPage> {
   static const String _notesPrefsKey = 'airlink_offline_notes_v1';
+  static const MethodChannel _shareChannel =
+      MethodChannel('com.sajid.airlink/share');
 
   final P2PService _p2p = P2PService.instance;
   final TextEditingController _searchCtrl = TextEditingController();
@@ -149,7 +194,7 @@ class _FilesPageState extends State<FilesPage> {
     );
   }
 
-  Future<void> _syncNoteAsLocalFile(AirLinkNote note) async {
+  Future<File?> _writeNoteToExportFile(AirLinkNote note) async {
     try {
       final dir = Directory('/storage/emulated/0/Download/AirLink/Notes');
       if (!await dir.exists()) {
@@ -169,7 +214,10 @@ class _FilesPageState extends State<FilesPage> {
       } else {
         await file.writeAsString('${note.title}\n${'=' * 24}\n\n${note.content}');
       }
-    } catch (_) {}
+      return file;
+    } catch (_) {
+      return null;
+    }
   }
 
   Future<void> _upsertNote(AirLinkNote note) async {
@@ -179,7 +227,7 @@ class _FilesPageState extends State<FilesPage> {
       _notes.insert(0, note);
     });
     await _saveNotesList();
-    unawaited(_syncNoteAsLocalFile(note));
+    unawaited(_writeNoteToExportFile(note));
   }
 
   Future<void> _deleteNoteById(String id) async {
@@ -188,6 +236,356 @@ class _FilesPageState extends State<FilesPage> {
       _notes.removeWhere((n) => n.id == id);
     });
     await _saveNotesList();
+  }
+
+  Future<bool> _verifyLockIfNeeded(AirLinkNote note) async {
+    if (!note.isLocked) return true;
+    final pinCtrl = TextEditingController();
+    bool unlocked = false;
+
+    await showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: AppTheme.surfaceDark,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+        title: Row(
+          children: [
+            const Icon(Icons.lock_rounded, color: Color(0xFFFBBF24), size: 22),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                'Unlock "${note.title}"',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                    fontSize: 15.5,
+                    fontWeight: FontWeight.w800,
+                    color: Colors.white),
+              ),
+            ),
+          ],
+        ),
+        content: TextField(
+          controller: pinCtrl,
+          keyboardType: TextInputType.number,
+          obscureText: true,
+          maxLength: 4,
+          autofocus: true,
+          style: const TextStyle(
+              color: Colors.white, fontSize: 18, letterSpacing: 6),
+          decoration: InputDecoration(
+            labelText: 'Enter 4-Digit PIN',
+            labelStyle:
+                const TextStyle(color: AppTheme.textSecondary, fontSize: 12),
+            filled: true,
+            fillColor: AppTheme.surfaceElevated,
+            border:
+                OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Cancel',
+                style: TextStyle(color: AppTheme.textSecondary)),
+          ),
+          ElevatedButton(
+            onPressed: () {
+              if (pinCtrl.text.trim() == note.lockPin) {
+                unlocked = true;
+                Navigator.pop(ctx);
+              } else {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(
+                    content: Text('Incorrect PIN!',
+                        style: TextStyle(color: Colors.white)),
+                    backgroundColor: Color(0xFF991B1B),
+                    duration: Duration(seconds: 1),
+                  ),
+                );
+              }
+            },
+            style: ElevatedButton.styleFrom(
+              backgroundColor: AppTheme.brandBlue,
+              foregroundColor: Colors.white,
+            ),
+            child: const Text('Unlock'),
+          ),
+        ],
+      ),
+    );
+    return unlocked;
+  }
+
+  Future<void> _configureProjectLock(AirLinkNote note) async {
+    if (note.isLocked) {
+      final ok = await _verifyLockIfNeeded(note);
+      if (!ok) return;
+      await _upsertNote(note.copyWith(lockPin: ''));
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Lock removed from "${note.title}"',
+              style: const TextStyle(color: Colors.white)),
+          backgroundColor: const Color(0xFF1E293B),
+        ),
+      );
+      return;
+    }
+
+    final pinCtrl = TextEditingController();
+    await showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: AppTheme.surfaceDark,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+        title: const Text(
+          'Set 4-Digit Project Lock',
+          style: TextStyle(
+              fontSize: 16, fontWeight: FontWeight.w800, color: Colors.white),
+        ),
+        content: TextField(
+          controller: pinCtrl,
+          keyboardType: TextInputType.number,
+          obscureText: true,
+          maxLength: 4,
+          autofocus: true,
+          style: const TextStyle(
+              color: Colors.white, fontSize: 18, letterSpacing: 6),
+          decoration: InputDecoration(
+            labelText: 'Create 4-Digit PIN',
+            labelStyle:
+                const TextStyle(color: AppTheme.textSecondary, fontSize: 12),
+            filled: true,
+            fillColor: AppTheme.surfaceElevated,
+            border:
+                OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Cancel',
+                style: TextStyle(color: AppTheme.textSecondary)),
+          ),
+          ElevatedButton(
+            onPressed: () async {
+              final pin = pinCtrl.text.trim();
+              if (pin.length != 4) return;
+              Navigator.pop(ctx);
+              await _upsertNote(note.copyWith(lockPin: pin));
+              if (!mounted) return;
+              ScaffoldMessenger.of(context).showSnackBar(
+                SnackBar(
+                  content: Text('Locked "${note.title}" with PIN',
+                      style: const TextStyle(color: Colors.white)),
+                  backgroundColor: const Color(0xFF1E293B),
+                ),
+              );
+            },
+            style: ElevatedButton.styleFrom(
+              backgroundColor: AppTheme.brandBlue,
+              foregroundColor: Colors.white,
+            ),
+            child: const Text('Lock Project'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _shareToExternalApps(AirLinkNote note) async {
+    final exported = await _writeNoteToExportFile(note);
+    final shareText = '${note.title}\n\n${note.content}';
+    try {
+      await _shareChannel.invokeMethod('shareProject', {
+        'filePath': exported?.path ?? '',
+        'text': shareText,
+        'title': note.title,
+      });
+    } catch (_) {
+      await Clipboard.setData(ClipboardData(text: shareText));
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Copied project text to share anywhere!',
+              style: TextStyle(color: Colors.white)),
+          backgroundColor: Color(0xFF1E293B),
+        ),
+      );
+    }
+  }
+
+  Future<void> _showProjectLongPressMenu(AirLinkNote note) async {
+    HapticFeedback.heavyImpact();
+    await showModalBottomSheet(
+      context: context,
+      backgroundColor: AppTheme.surfaceDark,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (ctx) {
+        return SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(18, 12, 18, 18),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Container(
+                  width: 40,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: AppTheme.cardBorder,
+                    borderRadius: BorderRadius.circular(2),
+                  ),
+                ),
+                const SizedBox(height: 14),
+                Row(
+                  children: [
+                    Icon(
+                      _iconForDocType(note.docType),
+                      color: _colorForDocType(note.docType),
+                      size: 24,
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            note.title,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 16,
+                              fontWeight: FontWeight.w800,
+                              color: Colors.white,
+                            ),
+                          ),
+                          Text(
+                            '${note.docType} Project • Choose an action',
+                            style: const TextStyle(
+                              fontSize: 11.5,
+                              color: AppTheme.textSecondary,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+                const Divider(color: AppTheme.cardBorder, height: 22),
+
+                // 1. Favourite
+                ListTile(
+                  leading: Icon(
+                    note.isFavorite
+                        ? Icons.star_rounded
+                        : Icons.star_outline_rounded,
+                    color: const Color(0xFFFBBF24),
+                  ),
+                  title: Text(
+                    note.isFavorite
+                        ? 'Remove from Favourites'
+                        : 'Add to Favourites',
+                    style: const TextStyle(
+                        color: Colors.white, fontWeight: FontWeight.w600),
+                  ),
+                  onTap: () async {
+                    Navigator.pop(ctx);
+                    await _upsertNote(
+                        note.copyWith(isFavorite: !note.isFavorite));
+                  },
+                ),
+
+                // 2. Pin to Top
+                ListTile(
+                  leading: Icon(
+                    note.isPinned
+                        ? Icons.push_pin_rounded
+                        : Icons.push_pin_outlined,
+                    color: const Color(0xFF38BDF8),
+                  ),
+                  title: Text(
+                    note.isPinned ? 'Unpin Project' : 'Pin Project to Top',
+                    style: const TextStyle(
+                        color: Colors.white, fontWeight: FontWeight.w600),
+                  ),
+                  onTap: () async {
+                    Navigator.pop(ctx);
+                    await _upsertNote(note.copyWith(isPinned: !note.isPinned));
+                  },
+                ),
+
+                // 3. Lock / Unlock with PIN
+                ListTile(
+                  leading: Icon(
+                    note.isLocked
+                        ? Icons.lock_open_rounded
+                        : Icons.lock_rounded,
+                    color: const Color(0xFFA855F7),
+                  ),
+                  title: Text(
+                    note.isLocked
+                        ? 'Unlock / Remove PIN Lock'
+                        : 'Lock Project with PIN',
+                    style: const TextStyle(
+                        color: Colors.white, fontWeight: FontWeight.w600),
+                  ),
+                  onTap: () async {
+                    Navigator.pop(ctx);
+                    await _configureProjectLock(note);
+                  },
+                ),
+
+                // 4. Share to WhatsApp, Telegram & Other Platforms
+                ListTile(
+                  leading: const Icon(
+                    Icons.share_rounded,
+                    color: AppTheme.statusGreen,
+                  ),
+                  title: const Text(
+                    'Share (WhatsApp, Telegram & More)',
+                    style: TextStyle(
+                        color: Colors.white, fontWeight: FontWeight.w600),
+                  ),
+                  subtitle: const Text(
+                    'Send project file or text to any app',
+                    style: TextStyle(
+                        color: AppTheme.textSecondary, fontSize: 11.5),
+                  ),
+                  onTap: () async {
+                    Navigator.pop(ctx);
+                    final ok = await _verifyLockIfNeeded(note);
+                    if (!ok) return;
+                    await _shareToExternalApps(note);
+                  },
+                ),
+
+                // 5. Delete Project
+                ListTile(
+                  leading: const Icon(
+                    Icons.delete_outline_rounded,
+                    color: Color(0xFFF87171),
+                  ),
+                  title: const Text(
+                    'Delete Project',
+                    style: TextStyle(
+                        color: Color(0xFFF87171), fontWeight: FontWeight.w700),
+                  ),
+                  onTap: () async {
+                    Navigator.pop(ctx);
+                    final ok = await _verifyLockIfNeeded(note);
+                    if (!ok) return;
+                    await _deleteNoteById(note.id);
+                  },
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
   }
 
   static String _renderAsHtmlDocument(AirLinkNote note) {
@@ -271,8 +669,7 @@ class _FilesPageState extends State<FilesPage> {
             .split('|')
             .map((c) => _escapeHtml(c.trim()))
             .toList();
-        out.writeln(
-            '<tr>${cells.map((c) => '<td>$c</td>').join()}</tr>');
+        out.writeln('<tr>${cells.map((c) => '<td>$c</td>').join()}</tr>');
         continue;
       } else if (inTable) {
         out.writeln('</table>');
@@ -296,6 +693,10 @@ class _FilesPageState extends State<FilesPage> {
   }
 
   Future<void> _openFullScreenNote({AirLinkNote? existing}) async {
+    if (existing != null) {
+      final ok = await _verifyLockIfNeeded(existing);
+      if (!ok || !mounted) return;
+    }
     await Navigator.push(
       context,
       MaterialPageRoute(
@@ -317,7 +718,7 @@ class _FilesPageState extends State<FilesPage> {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text(
-            'Connect to a device on Radar or QR first to send this file!',
+            'Connect to a device on Radar or QR first to send offline!',
             style: TextStyle(color: Colors.white),
           ),
           backgroundColor: Color(0xFF1E293B),
@@ -347,6 +748,8 @@ class _FilesPageState extends State<FilesPage> {
   }
 
   Future<void> _launchRichPreview(AirLinkNote note) async {
+    final ok = await _verifyLockIfNeeded(note);
+    if (!ok || !mounted) return;
     final safeName = note.title.replaceAll(RegExp(r'[^a-zA-Z0-9_\-]'), '_');
     final fileName = '${safeName.isEmpty ? 'airlink_slide' : safeName}.html';
     final tempFile = File('${Directory.systemTemp.path}/$fileName');
@@ -395,10 +798,12 @@ class _FilesPageState extends State<FilesPage> {
   Widget build(BuildContext context) {
     final sorted = [..._notes]..sort((a, b) {
         if (a.isPinned != b.isPinned) return a.isPinned ? -1 : 1;
+        if (a.isFavorite != b.isFavorite) return a.isFavorite ? -1 : 1;
         return b.updatedAt.compareTo(a.updatedAt);
       });
 
     final filtered = sorted.where((n) {
+      if (_selectedFilter == 'Favourites' && !n.isFavorite) return false;
       if (_selectedFilter == 'Presentations' && n.docType != 'Presentation') {
         return false;
       }
@@ -485,8 +890,13 @@ class _FilesPageState extends State<FilesPage> {
           SingleChildScrollView(
             scrollDirection: Axis.horizontal,
             child: Row(
-              children:
-                  ['All Files', 'Notes', 'Presentations', 'Sheets'].map((tab) {
+              children: [
+                'All Files',
+                'Favourites',
+                'Notes',
+                'Presentations',
+                'Sheets',
+              ].map((tab) {
                 final active = _selectedFilter == tab;
                 return Padding(
                   padding: const EdgeInsets.only(right: 8),
@@ -506,7 +916,14 @@ class _FilesPageState extends State<FilesPage> {
               }).toList(),
             ),
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: 6),
+          const Padding(
+            padding: EdgeInsets.only(left: 2, bottom: 8),
+            child: Text(
+              'Tip: Press & hold any project for 2 sec to Favourite, Pin, Lock, Share or Delete',
+              style: TextStyle(fontSize: 10.5, color: AppTheme.textMuted),
+            ),
+          ),
 
           // Saved File Cards List
           if (filtered.isEmpty)
@@ -538,7 +955,7 @@ class _FilesPageState extends State<FilesPage> {
                   ),
                   const SizedBox(height: 4),
                   const Text(
-                    'Tap + to create rich Notes, PowerPoint-style Slides, or Excel-style Sheets with custom fonts, colors, spacing & auto-save.',
+                    'Tap + to create rich Notes, PowerPoint-style Slides, or Excel-style Sheets with auto-title, auto-save & long-press options.',
                     textAlign: TextAlign.center,
                     style: TextStyle(
                       fontSize: 12,
@@ -568,175 +985,195 @@ class _FilesPageState extends State<FilesPage> {
           else
             ...filtered.map((note) {
               final badgeColor = _colorForDocType(note.docType);
-              return Container(
-                margin: const EdgeInsets.only(bottom: 10),
-                decoration: BoxDecoration(
-                  color: AppTheme.surfaceDark,
-                  borderRadius: BorderRadius.circular(16),
-                  border: Border.all(
-                    color: note.isPinned
-                        ? const Color(0xFFFBBF24).withValues(alpha: 0.45)
-                        : AppTheme.cardBorder,
+              return _HoldableProjectCard(
+                onTap: () => _openFullScreenNote(existing: note),
+                onHoldTrigger: () => _showProjectLongPressMenu(note),
+                child: Container(
+                  margin: const EdgeInsets.only(bottom: 10),
+                  padding: const EdgeInsets.all(14),
+                  decoration: BoxDecoration(
+                    color: AppTheme.surfaceDark,
+                    borderRadius: BorderRadius.circular(16),
+                    border: Border.all(
+                      color: note.isPinned
+                          ? const Color(0xFF38BDF8).withValues(alpha: 0.5)
+                          : (note.isFavorite
+                              ? const Color(0xFFFBBF24).withValues(alpha: 0.45)
+                              : AppTheme.cardBorder),
+                    ),
                   ),
-                ),
-                child: InkWell(
-                  borderRadius: BorderRadius.circular(16),
-                  onTap: () => _openFullScreenNote(existing: note),
-                  child: Padding(
-                    padding: const EdgeInsets.all(14),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          children: [
-                            Container(
-                              width: 34,
-                              height: 34,
-                              decoration: BoxDecoration(
-                                color: badgeColor.withValues(alpha: 0.16),
-                                borderRadius: BorderRadius.circular(10),
-                              ),
-                              child: Icon(
-                                _iconForDocType(note.docType),
-                                size: 18,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Container(
+                            width: 34,
+                            height: 34,
+                            decoration: BoxDecoration(
+                              color: badgeColor.withValues(alpha: 0.16),
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                            child: Icon(
+                              _iconForDocType(note.docType),
+                              size: 18,
+                              color: badgeColor,
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Row(
+                                  children: [
+                                    if (note.isPinned)
+                                      const Padding(
+                                        padding: EdgeInsets.only(right: 4),
+                                        child: Icon(Icons.push_pin_rounded,
+                                            size: 13,
+                                            color: Color(0xFF38BDF8)),
+                                      ),
+                                    if (note.isFavorite)
+                                      const Padding(
+                                        padding: EdgeInsets.only(right: 4),
+                                        child: Icon(Icons.star_rounded,
+                                            size: 14,
+                                            color: Color(0xFFFBBF24)),
+                                      ),
+                                    if (note.isLocked)
+                                      const Padding(
+                                        padding: EdgeInsets.only(right: 4),
+                                        child: Icon(Icons.lock_rounded,
+                                            size: 13,
+                                            color: Color(0xFFA855F7)),
+                                      ),
+                                    Expanded(
+                                      child: Text(
+                                        note.title,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: const TextStyle(
+                                          fontSize: 14.5,
+                                          fontWeight: FontWeight.w800,
+                                          color: Colors.white,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(height: 2),
+                                Text(
+                                  '${note.docType} File • ${_formatDate(note.updatedAt)}',
+                                  style: const TextStyle(
+                                    fontSize: 10.5,
+                                    color: AppTheme.textMuted,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 8, vertical: 3),
+                            decoration: BoxDecoration(
+                              color: badgeColor.withValues(alpha: 0.15),
+                              borderRadius: BorderRadius.circular(8),
+                            ),
+                            child: Text(
+                              note.docType.toUpperCase(),
+                              style: TextStyle(
+                                fontSize: 9.5,
+                                fontWeight: FontWeight.w800,
                                 color: badgeColor,
                               ),
                             ),
-                            const SizedBox(width: 10),
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Row(
-                                    children: [
-                                      if (note.isPinned)
-                                        const Padding(
-                                          padding: EdgeInsets.only(right: 5),
-                                          child: Icon(Icons.push_pin_rounded,
-                                              size: 13,
-                                              color: Color(0xFFFBBF24)),
-                                        ),
-                                      Expanded(
-                                        child: Text(
-                                          note.title,
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: const TextStyle(
-                                            fontSize: 14.5,
-                                            fontWeight: FontWeight.w800,
-                                            color: Colors.white,
-                                          ),
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                  const SizedBox(height: 2),
-                                  Text(
-                                    '${note.docType} File • ${_formatDate(note.updatedAt)}',
-                                    style: const TextStyle(
-                                      fontSize: 10.5,
-                                      color: AppTheme.textMuted,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                  horizontal: 8, vertical: 3),
-                              decoration: BoxDecoration(
-                                color: badgeColor.withValues(alpha: 0.15),
-                                borderRadius: BorderRadius.circular(8),
-                              ),
-                              child: Text(
-                                note.docType.toUpperCase(),
-                                style: TextStyle(
-                                  fontSize: 9.5,
-                                  fontWeight: FontWeight.w800,
-                                  color: badgeColor,
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 8),
-                        Text(
-                          note.content.isEmpty
-                              ? 'Tap to open & edit file...'
-                              : note.content,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: 12.5,
-                            color: Color(note.textColorValue)
-                                .withValues(alpha: 0.85),
-                            fontFamily: note.fontFamily == 'mono'
-                                ? 'monospace'
-                                : (note.fontFamily == 'serif'
-                                    ? 'serif'
-                                    : null),
                           ),
+                        ],
+                      ),
+                      const SizedBox(height: 8),
+                      Text(
+                        note.isLocked
+                            ? '🔒 Locked project — Tap or press & hold to unlock'
+                            : (note.content.isEmpty
+                                ? 'Tap to open & edit file...'
+                                : note.content),
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          color: note.isLocked
+                              ? const Color(0xFFC084FC)
+                              : Color(note.textColorValue)
+                                  .withValues(alpha: 0.85),
+                          fontFamily: note.fontFamily == 'mono'
+                              ? 'monospace'
+                              : (note.fontFamily == 'serif' ? 'serif' : null),
                         ),
-                        const SizedBox(height: 8),
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.end,
-                          children: [
-                            IconButton(
-                              tooltip: 'Present / Preview File',
-                              constraints: const BoxConstraints(),
-                              padding:
-                                  const EdgeInsets.symmetric(horizontal: 6),
-                              onPressed: () => _launchRichPreview(note),
-                              icon: const Icon(Icons.play_circle_fill_rounded,
-                                  size: 20, color: Color(0xFF38BDF8)),
-                            ),
-                            IconButton(
-                              tooltip: 'Copy Text',
-                              constraints: const BoxConstraints(),
-                              padding:
-                                  const EdgeInsets.symmetric(horizontal: 6),
-                              onPressed: () {
-                                Clipboard.setData(
-                                    ClipboardData(text: note.content));
-                                ScaffoldMessenger.of(context).showSnackBar(
-                                  const SnackBar(
-                                    content: Text('File content copied',
-                                        style: TextStyle(color: Colors.white)),
-                                    backgroundColor: Color(0xFF1E293B),
-                                    duration: Duration(seconds: 1),
-                                  ),
-                                );
-                              },
-                              icon: const Icon(Icons.copy_rounded,
-                                  size: 17, color: AppTheme.textSecondary),
-                            ),
-                            IconButton(
-                              tooltip: 'Send File Offline to Peer',
-                              constraints: const BoxConstraints(),
-                              padding:
-                                  const EdgeInsets.symmetric(horizontal: 6),
-                              onPressed: () => _sendNoteToConnectedPeer(note),
-                              icon: const Icon(Icons.send_rounded,
-                                  size: 17, color: AppTheme.statusGreen),
-                            ),
-                            IconButton(
-                              tooltip: 'Delete File',
-                              constraints: const BoxConstraints(),
-                              padding: const EdgeInsets.only(left: 6),
-                              onPressed: () => _deleteNoteById(note.id),
-                              icon: const Icon(Icons.delete_outline_rounded,
-                                  size: 18, color: Color(0xFFF87171)),
-                            ),
-                          ],
-                        ),
-                      ],
-                    ),
+                      ),
+                    ],
                   ),
                 ),
               );
             }),
         ],
       ),
+    );
+  }
+}
+
+/// Triggers the action pop-up when pressed & held for ~2 seconds
+class _HoldableProjectCard extends StatefulWidget {
+  final Widget child;
+  final VoidCallback onTap;
+  final VoidCallback onHoldTrigger;
+
+  const _HoldableProjectCard({
+    required this.child,
+    required this.onTap,
+    required this.onHoldTrigger,
+  });
+
+  @override
+  State<_HoldableProjectCard> createState() => _HoldableProjectCardState();
+}
+
+class _HoldableProjectCardState extends State<_HoldableProjectCard> {
+  Timer? _holdTimer;
+  bool _triggered = false;
+
+  void _startHold() {
+    _triggered = false;
+    _holdTimer?.cancel();
+    _holdTimer = Timer(const Duration(seconds: 2), () {
+      _triggered = true;
+      widget.onHoldTrigger();
+    });
+  }
+
+  void _cancelHold() {
+    _holdTimer?.cancel();
+  }
+
+  @override
+  void dispose() {
+    _holdTimer?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTapDown: (_) => _startHold(),
+      onTapUp: (_) {
+        _cancelHold();
+        if (!_triggered) {
+          widget.onTap();
+        }
+      },
+      onTapCancel: _cancelHold,
+      child: widget.child,
     );
   }
 }
@@ -775,24 +1212,26 @@ class _FullScreenStudioEditorPageState
   late double _lineSpacing;
   late String _textAlign;
   late bool _isPinned;
+  late bool _isFavorite;
+  late String _lockPin;
   Timer? _debounce;
   String _saveStatus = 'Auto-save active';
 
   static const List<int> _paletteColors = [
-    0xFFF8FAFC, // Crisp White
-    0xFF38BDF8, // Cyan Blue
-    0xFFFBBF24, // Amber Gold
-    0xFF4ADE80, // Emerald Green
-    0xFFF87171, // Coral Red
-    0xFFC084FC, // Soft Purple
+    0xFFF8FAFC,
+    0xFF38BDF8,
+    0xFFFBBF24,
+    0xFF4ADE80,
+    0xFFF87171,
+    0xFFC084FC,
   ];
 
   static const List<int> _canvasColors = [
-    0xFF0F172A, // Deep Slate
-    0xFF060B19, // Pure Cyber Black
-    0xFF172554, // Royal Navy Slide
-    0xFF1E1B4B, // Indigo Presentation
-    0xFF064E3B, // Forest Sheet
+    0xFF0F172A,
+    0xFF060B19,
+    0xFF172554,
+    0xFF1E1B4B,
+    0xFF064E3B,
   ];
 
   @override
@@ -811,6 +1250,8 @@ class _FullScreenStudioEditorPageState
     _lineSpacing = widget.existingNote?.lineSpacing ?? 1.5;
     _textAlign = widget.existingNote?.textAlign ?? 'left';
     _isPinned = widget.existingNote?.isPinned ?? false;
+    _isFavorite = widget.existingNote?.isFavorite ?? false;
+    _lockPin = widget.existingNote?.lockPin ?? '';
   }
 
   @override
@@ -860,6 +1301,8 @@ class _FullScreenStudioEditorPageState
       lineSpacing: _lineSpacing,
       textAlign: _textAlign,
       isPinned: _isPinned,
+      isFavorite: _isFavorite,
+      lockPin: _lockPin,
       isHtmlCode: _looksLikeHtml(body),
       updatedAt: DateTime.now(),
     );
@@ -968,17 +1411,17 @@ class _FullScreenStudioEditorPageState
                   color: Color(0xFF38BDF8), size: 24),
             ),
             IconButton(
-              tooltip: _isPinned ? 'Unpin' : 'Pin File',
+              tooltip: _isFavorite ? 'Remove Favourite' : 'Add Favourite',
               onPressed: () async {
-                setState(() => _isPinned = !_isPinned);
+                setState(() => _isFavorite = !_isFavorite);
                 await _commitSaveNow();
               },
               icon: Icon(
-                _isPinned ? Icons.push_pin_rounded : Icons.push_pin_outlined,
-                color: _isPinned
+                _isFavorite ? Icons.star_rounded : Icons.star_outline_rounded,
+                color: _isFavorite
                     ? const Color(0xFFFBBF24)
                     : AppTheme.textSecondary,
-                size: 20,
+                size: 21,
               ),
             ),
             IconButton(
@@ -1053,7 +1496,7 @@ class _FullScreenStudioEditorPageState
               ),
             ),
 
-            // Rich Formatting Toolbar (Title H1/H2, Font, Text Color, Canvas BG, Spacing, Align, Slide, Table)
+            // Rich Formatting Toolbar
             Container(
               height: 48,
               padding: const EdgeInsets.symmetric(horizontal: 10),
@@ -1088,7 +1531,6 @@ class _FullScreenStudioEditorPageState
                     onTap: () => _insertSnippet(
                         '\n| Col 1 | Col 2 | Col 3 |\n| --- | --- | --- |\n| Data | Data | Data |\n'),
                   ),
-                  // Font Switcher
                   _ToolChip(
                     label: 'Font: ${_fontFamily.toUpperCase()}',
                     onTap: () {
@@ -1100,7 +1542,6 @@ class _FullScreenStudioEditorPageState
                       _scheduleAutoSave();
                     },
                   ),
-                  // Line Spacing Switcher
                   _ToolChip(
                     label: 'Space: ${_lineSpacing}x',
                     onTap: () {
@@ -1112,7 +1553,6 @@ class _FullScreenStudioEditorPageState
                       _scheduleAutoSave();
                     },
                   ),
-                  // Alignment Switcher
                   IconButton(
                     tooltip: 'Text Alignment',
                     onPressed: () {
@@ -1133,7 +1573,6 @@ class _FullScreenStudioEditorPageState
                       color: Colors.white,
                     ),
                   ),
-                  // Text Color Dots
                   ..._paletteColors.map((c) {
                     final selected = _textColorValue == c;
                     return GestureDetector(
@@ -1157,7 +1596,6 @@ class _FullScreenStudioEditorPageState
                       ),
                     );
                   }),
-                  // Slide/Page Background Color Switcher
                   _ToolChip(
                     label: 'Page BG',
                     onTap: () {

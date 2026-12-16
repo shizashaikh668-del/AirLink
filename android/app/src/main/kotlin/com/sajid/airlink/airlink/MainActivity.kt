@@ -18,6 +18,7 @@ import java.io.File
 class MainActivity : FlutterActivity() {
     private val MEDIA_CHANNEL = "com.sajid.airlink/media_viewer"
     private val NOTIF_CHANNEL = "com.sajid.airlink/notifications"
+    private val SHARE_CHANNEL = "com.sajid.airlink/share"
     private val CHANNEL_ID = "airlink_alerts_v1"
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
@@ -43,6 +44,21 @@ class MainActivity : FlutterActivity() {
             }
         }
 
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, SHARE_CHANNEL).setMethodCallHandler { call, result ->
+            if (call.method == "shareProject") {
+                val filePath = call.argument<String>("filePath")
+                val text = call.argument<String>("text") ?: ""
+                val title = call.argument<String>("title") ?: "Share AirLink Project"
+                try {
+                    shareViaSystemChooser(filePath, text, title)
+                    result.success(true)
+                } catch (e: Exception) {
+                    result.error("SHARE_FAILED", e.message, null)
+                }
+            } else {
+                result.notImplemented()
+            }
+        }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, NOTIF_CHANNEL).setMethodCallHandler { call, result ->
             if (call.method == "showNotification") {
                 val id = call.argument<Int>("id") ?: (System.currentTimeMillis() % 100000).toInt()
@@ -126,6 +142,34 @@ class MainActivity : FlutterActivity() {
 
         val chooser = Intent.createChooser(viewIntent, "Open with").apply {
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        startActivity(chooser)
+    }
+
+    private fun shareViaSystemChooser(filePath: String?, text: String, title: String) {
+        val sendIntent = Intent(Intent.ACTION_SEND)
+        if (!filePath.isNullOrEmpty() && File(filePath).exists()) {
+            val file = File(filePath)
+            val uri: Uri = FileProvider.getUriForFile(
+                this,
+                "${applicationContext.packageName}.fileprovider",
+                file
+            )
+            val mime = if (file.extension.lowercase() == "html") "text/html" else "text/plain"
+            sendIntent.type = mime
+            sendIntent.putExtra(Intent.EXTRA_STREAM, uri)
+            sendIntent.putExtra(Intent.EXTRA_SUBJECT, title)
+            if (text.isNotEmpty()) {
+                sendIntent.putExtra(Intent.EXTRA_TEXT, text)
+            }
+            sendIntent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        } else {
+            sendIntent.type = "text/plain"
+            sendIntent.putExtra(Intent.EXTRA_SUBJECT, title)
+            sendIntent.putExtra(Intent.EXTRA_TEXT, text)
+        }
+        val chooser = Intent.createChooser(sendIntent, title).apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
         startActivity(chooser)
