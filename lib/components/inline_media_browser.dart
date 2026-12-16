@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:photo_manager/photo_manager.dart';
 import '../core/app_icons.dart';
+import 'in_app_media_player.dart';
 import '../core/app_theme.dart';
 import '../models/transfer_record.dart';
 import '../services/offline/p2p_service.dart';
@@ -253,8 +254,19 @@ class _InlineMediaBrowserState extends State<InlineMediaBrowser> {
     if (file == null || !await file.exists() || !mounted) return;
 
     if (asset.type == AssetType.video) {
-      // Open built-in Android Video Player intent cleanly for video playback
-      await _openWithAndroidViewer(file.path, mimeType: 'video/*');
+      Navigator.of(context).push(
+        MaterialPageRoute(
+          builder: (_) => InAppMediaPlayerPage(
+            file: file,
+            title: asset.title ?? file.uri.pathSegments.last,
+            isAudio: false,
+            onSendSingle: () async {
+              Navigator.pop(context);
+              await _sendDirectFiles([file]);
+            },
+          ),
+        ),
+      );
       return;
     }
 
@@ -276,7 +288,20 @@ class _InlineMediaBrowserState extends State<InlineMediaBrowser> {
   Future<void> _openLocalFilePreview(File file) async {
     final ext = file.path.split('.').last.toLowerCase();
     if ({'mp3', 'wav', 'aac', 'm4a', 'flac', 'ogg', 'opus'}.contains(ext)) {
-      await _openWithAndroidViewer(file.path, mimeType: 'audio/*');
+      if (!mounted) return;
+      Navigator.of(context).push(
+        MaterialPageRoute(
+          builder: (_) => InAppMediaPlayerPage(
+            file: file,
+            title: file.uri.pathSegments.last,
+            isAudio: true,
+            onSendSingle: () async {
+              Navigator.pop(context);
+              await _sendDirectFiles([file]);
+            },
+          ),
+        ),
+      );
     } else if ({'apk', 'xapk', 'apks'}.contains(ext)) {
       // Show App info & Send / Install option sheet
       if (!mounted) return;
@@ -503,8 +528,8 @@ class _InlineMediaBrowserState extends State<InlineMediaBrowser> {
                           ),
                           Text(
                             _isSelectionMode
-                                ? 'Tap items to mark • Tap bottom-left icon to zoom/play'
-                                : 'Tap to open/play • Press & hold 2s to select',
+                                ? 'Tap items to mark â€¢ Tap bottom-left icon to zoom/play'
+                                : 'Tap to open/play â€¢ Press & hold 2s to select',
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: const TextStyle(
