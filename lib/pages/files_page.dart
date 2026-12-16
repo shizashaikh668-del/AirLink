@@ -13,15 +13,18 @@ class AirLinkNote {
   final String id;
   final String title;
   final String content;
-  final String docType; // 'Note', 'Presentation', 'Sheet'
-  final String fontFamily; // 'sans', 'serif', 'mono'
+  final String docType;
+  final String tag;
+  final String fontFamily;
   final int textColorValue;
   final int bgColorValue;
   final double lineSpacing;
-  final String textAlign; // 'left', 'center', 'right'
+  final String textAlign;
+  final List<dynamic> sheetRows;
+  final List<dynamic> slides;
   final bool isPinned;
   final bool isFavorite;
-  final String lockPin; // 4-digit PIN if locked, empty if unlocked
+  final String lockPin;
   final bool isHtmlCode;
   final DateTime updatedAt;
 
@@ -30,11 +33,20 @@ class AirLinkNote {
     required this.title,
     required this.content,
     this.docType = 'Note',
+    this.tag = 'General',
     this.fontFamily = 'sans',
     this.textColorValue = 0xFFF8FAFC,
     this.bgColorValue = 0xFF0F172A,
     this.lineSpacing = 1.5,
     this.textAlign = 'left',
+    this.sheetRows = const [
+      ['Item', 'Qty / Date', 'Amount'],
+      ['Item 1', '1', '0'],
+      ['Item 2', '1', '0'],
+    ],
+    this.slides = const [
+      {'title': 'Slide 1 Title', 'body': '• Key point 1\n• Key point 2'},
+    ],
     this.isPinned = false,
     this.isFavorite = false,
     this.lockPin = '',
@@ -48,11 +60,14 @@ class AirLinkNote {
     String? title,
     String? content,
     String? docType,
+    String? tag,
     String? fontFamily,
     int? textColorValue,
     int? bgColorValue,
     double? lineSpacing,
     String? textAlign,
+    List<dynamic>? sheetRows,
+    List<dynamic>? slides,
     bool? isPinned,
     bool? isFavorite,
     String? lockPin,
@@ -64,11 +79,14 @@ class AirLinkNote {
       title: title ?? this.title,
       content: content ?? this.content,
       docType: docType ?? this.docType,
+      tag: tag ?? this.tag,
       fontFamily: fontFamily ?? this.fontFamily,
       textColorValue: textColorValue ?? this.textColorValue,
       bgColorValue: bgColorValue ?? this.bgColorValue,
       lineSpacing: lineSpacing ?? this.lineSpacing,
       textAlign: textAlign ?? this.textAlign,
+      sheetRows: sheetRows ?? this.sheetRows,
+      slides: slides ?? this.slides,
       isPinned: isPinned ?? this.isPinned,
       isFavorite: isFavorite ?? this.isFavorite,
       lockPin: lockPin ?? this.lockPin,
@@ -82,11 +100,14 @@ class AirLinkNote {
         'title': title,
         'content': content,
         'docType': docType,
+        'tag': tag,
         'fontFamily': fontFamily,
         'textColorValue': textColorValue,
         'bgColorValue': bgColorValue,
         'lineSpacing': lineSpacing,
         'textAlign': textAlign,
+        'sheetRows': sheetRows,
+        'slides': slides,
         'isPinned': isPinned,
         'isFavorite': isFavorite,
         'lockPin': lockPin,
@@ -94,24 +115,64 @@ class AirLinkNote {
         'updatedAt': updatedAt.toIso8601String(),
       };
 
-  factory AirLinkNote.fromJson(Map<String, dynamic> json) => AirLinkNote(
-        id: json['id'] as String? ??
-            DateTime.now().millisecondsSinceEpoch.toString(),
-        title: json['title'] as String? ?? 'Untitled File',
-        content: json['content'] as String? ?? '',
-        docType: json['docType'] as String? ?? 'Note',
-        fontFamily: json['fontFamily'] as String? ?? 'sans',
-        textColorValue: json['textColorValue'] as int? ?? 0xFFF8FAFC,
-        bgColorValue: json['bgColorValue'] as int? ?? 0xFF0F172A,
-        lineSpacing: (json['lineSpacing'] as num?)?.toDouble() ?? 1.5,
-        textAlign: json['textAlign'] as String? ?? 'left',
-        isPinned: json['isPinned'] as bool? ?? false,
-        isFavorite: json['isFavorite'] as bool? ?? false,
-        lockPin: json['lockPin'] as String? ?? '',
-        isHtmlCode: json['isHtmlCode'] as bool? ?? false,
-        updatedAt: DateTime.tryParse(json['updatedAt'] as String? ?? '') ??
-            DateTime.now(),
-      );
+  factory AirLinkNote.fromJson(Map<String, dynamic> json) {
+    final rawRows = json['sheetRows'] as List<dynamic>?;
+    final parsedRows = rawRows != null
+        ? rawRows
+            .map((r) => (r as List<dynamic>).map((c) => c.toString()).toList())
+            .toList()
+        : [
+            ['Item', 'Qty / Date', 'Amount'],
+            ['Item 1', '1', '0'],
+            ['Item 2', '1', '0'],
+          ];
+
+    final rawSlides = json['slides'] as List<dynamic>?;
+    final parsedSlides = rawSlides != null
+        ? rawSlides.map((s) => Map<String, String>.from(s as Map)).toList()
+        : [
+            {
+              'title': json['title'] as String? ?? 'Slide 1',
+              'body': json['content'] as String? ?? '',
+            }
+          ];
+
+    return AirLinkNote(
+      id: json['id'] as String? ??
+          DateTime.now().millisecondsSinceEpoch.toString(),
+      title: json['title'] as String? ?? 'Untitled File',
+      content: json['content'] as String? ?? '',
+      docType: json['docType'] as String? ?? 'Note',
+      tag: json['tag'] as String? ?? 'General',
+      fontFamily: json['fontFamily'] as String? ?? 'sans',
+      textColorValue: json['textColorValue'] as int? ?? 0xFFF8FAFC,
+      bgColorValue: json['bgColorValue'] as int? ?? 0xFF0F172A,
+      lineSpacing: (json['lineSpacing'] as num?)?.toDouble() ?? 1.5,
+      textAlign: json['textAlign'] as String? ?? 'left',
+      sheetRows: parsedRows,
+      slides: parsedSlides,
+      isPinned: json['isPinned'] as bool? ?? false,
+      isFavorite: json['isFavorite'] as bool? ?? false,
+      lockPin: json['lockPin'] as String? ?? '',
+      isHtmlCode: json['isHtmlCode'] as bool? ?? false,
+      updatedAt: DateTime.tryParse(json['updatedAt'] as String? ?? '') ??
+          DateTime.now(),
+    );
+  }
+
+  String summarySnippet() {
+    if (docType == 'Sheet') {
+      final rowsCount = sheetRows.length;
+      final colsCount = sheetRows.isNotEmpty ? sheetRows.first.length : 0;
+      final header = sheetRows.isNotEmpty ? sheetRows.first.join(' • ') : '';
+      return '$rowsCount rows × $colsCount cols${header.isNotEmpty ? ' ($header)' : ''}';
+    }
+    if (docType == 'Presentation') {
+      final firstSlide = slides.isNotEmpty ? (slides.first['title'] ?? '') : '';
+      return '${slides.length} Slide${slides.length == 1 ? '' : 's'}${firstSlide.isNotEmpty ? ' • $firstSlide' : ''}';
+    }
+    return content;
+  }
 }
 
 class FilesPage extends StatefulWidget {
@@ -205,15 +266,8 @@ class _FilesPageState extends State<FilesPage> {
           .trim()
           .replaceAll(RegExp(r'\s+'), '_');
       final base = safeName.isEmpty ? 'AirLink_Doc_${note.id}' : safeName;
-      final ext = (note.isHtmlCode || note.docType == 'Presentation')
-          ? 'html'
-          : 'txt';
-      final file = File('${dir.path}/$base.$ext');
-      if (ext == 'html') {
-        await file.writeAsString(_renderAsHtmlDocument(note));
-      } else {
-        await file.writeAsString('${note.title}\n${'=' * 24}\n\n${note.content}');
-      }
+      final file = File('${dir.path}/$base.html');
+      await file.writeAsString(_renderAsHtmlDocument(note));
       return file;
     } catch (_) {
       return null;
@@ -394,9 +448,35 @@ class _FilesPageState extends State<FilesPage> {
     );
   }
 
+  Future<void> _exportAsPdf(AirLinkNote note) async {
+    final html = _renderAsHtmlDocument(note, forPrintPdf: true);
+    try {
+      await _shareChannel.invokeMethod('exportPdf', {
+        'html': html,
+        'title': note.title,
+      });
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('PDF print service unavailable on this device',
+              style: TextStyle(color: Colors.white)),
+          backgroundColor: Color(0xFF1E293B),
+        ),
+      );
+    }
+  }
+
   Future<void> _shareToExternalApps(AirLinkNote note) async {
     final exported = await _writeNoteToExportFile(note);
-    final shareText = '${note.title}\n\n${note.content}';
+    final plainSummary = note.docType == 'Sheet'
+        ? note.sheetRows.map((r) => r.join(' | ')).join('\n')
+        : (note.docType == 'Presentation'
+            ? note.slides
+                .map((s) => '${s['title']}\n${s['body']}')
+                .join('\n\n---\n\n')
+            : note.content);
+    final shareText = '${note.title}\n\n$plainSummary';
     try {
       await _shareChannel.invokeMethod('shareProject', {
         'filePath': exported?.path ?? '',
@@ -405,14 +485,6 @@ class _FilesPageState extends State<FilesPage> {
       });
     } catch (_) {
       await Clipboard.setData(ClipboardData(text: shareText));
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Copied project text to share anywhere!',
-              style: TextStyle(color: Colors.white)),
-          backgroundColor: Color(0xFF1E293B),
-        ),
-      );
     }
   }
 
@@ -463,7 +535,7 @@ class _FilesPageState extends State<FilesPage> {
                             ),
                           ),
                           Text(
-                            '${note.docType} Project • Choose an action',
+                            '${note.docType} • ${note.tag} • Choose an action',
                             style: const TextStyle(
                               fontSize: 11.5,
                               color: AppTheme.textSecondary,
@@ -474,10 +546,10 @@ class _FilesPageState extends State<FilesPage> {
                     ),
                   ],
                 ),
-                const Divider(color: AppTheme.cardBorder, height: 22),
+                const Divider(color: AppTheme.cardBorder, height: 20),
 
-                // 1. Favourite
                 ListTile(
+                  dense: true,
                   leading: Icon(
                     note.isFavorite
                         ? Icons.star_rounded
@@ -498,8 +570,8 @@ class _FilesPageState extends State<FilesPage> {
                   },
                 ),
 
-                // 2. Pin to Top
                 ListTile(
+                  dense: true,
                   leading: Icon(
                     note.isPinned
                         ? Icons.push_pin_rounded
@@ -517,8 +589,8 @@ class _FilesPageState extends State<FilesPage> {
                   },
                 ),
 
-                // 3. Lock / Unlock with PIN
                 ListTile(
+                  dense: true,
                   leading: Icon(
                     note.isLocked
                         ? Icons.lock_open_rounded
@@ -538,8 +610,27 @@ class _FilesPageState extends State<FilesPage> {
                   },
                 ),
 
-                // 4. Share to WhatsApp, Telegram & Other Platforms
                 ListTile(
+                  dense: true,
+                  leading: const Icon(
+                    Icons.picture_as_pdf_rounded,
+                    color: Color(0xFFFB7185),
+                  ),
+                  title: const Text(
+                    'Save / Export as PDF',
+                    style: TextStyle(
+                        color: Colors.white, fontWeight: FontWeight.w600),
+                  ),
+                  onTap: () async {
+                    Navigator.pop(ctx);
+                    final ok = await _verifyLockIfNeeded(note);
+                    if (!ok) return;
+                    await _exportAsPdf(note);
+                  },
+                ),
+
+                ListTile(
+                  dense: true,
                   leading: const Icon(
                     Icons.share_rounded,
                     color: AppTheme.statusGreen,
@@ -549,11 +640,6 @@ class _FilesPageState extends State<FilesPage> {
                     style: TextStyle(
                         color: Colors.white, fontWeight: FontWeight.w600),
                   ),
-                  subtitle: const Text(
-                    'Send project file or text to any app',
-                    style: TextStyle(
-                        color: AppTheme.textSecondary, fontSize: 11.5),
-                  ),
                   onTap: () async {
                     Navigator.pop(ctx);
                     final ok = await _verifyLockIfNeeded(note);
@@ -562,8 +648,8 @@ class _FilesPageState extends State<FilesPage> {
                   },
                 ),
 
-                // 5. Delete Project
                 ListTile(
+                  dense: true,
                   leading: const Icon(
                     Icons.delete_outline_rounded,
                     color: Color(0xFFF87171),
@@ -588,24 +674,28 @@ class _FilesPageState extends State<FilesPage> {
     );
   }
 
-  static String _renderAsHtmlDocument(AirLinkNote note) {
-    if (note.isHtmlCode &&
+  static String _renderAsHtmlDocument(AirLinkNote note,
+      {bool forPrintPdf = false}) {
+    if (!forPrintPdf &&
+        note.isHtmlCode &&
         (note.content.toLowerCase().contains('<html') ||
             note.content.toLowerCase().contains('<!doctype'))) {
       return note.content;
     }
 
-    final textHex =
-        '#${(note.textColorValue & 0xFFFFFF).toRadixString(16).padLeft(6, '0')}';
-    final bgHex =
-        '#${(note.bgColorValue & 0xFFFFFF).toRadixString(16).padLeft(6, '0')}';
+    final textHex = forPrintPdf
+        ? '#0F172A'
+        : '#${(note.textColorValue & 0xFFFFFF).toRadixString(16).padLeft(6, '0')}';
+    final bgHex = forPrintPdf
+        ? '#FFFFFF'
+        : '#${(note.bgColorValue & 0xFFFFFF).toRadixString(16).padLeft(6, '0')}';
+    final pageBg = forPrintPdf ? '#FFFFFF' : '#060B19';
     final fontCss = note.fontFamily == 'serif'
         ? 'Georgia, "Times New Roman", serif'
         : (note.fontFamily == 'mono'
             ? '"Courier New", monospace'
             : 'system-ui, -apple-system, Roboto, sans-serif');
 
-    final slides = note.content.split('--- SLIDE ---');
     final buffer = StringBuffer()
       ..writeln('<!DOCTYPE html><html><head><meta charset="utf-8">')
       ..writeln(
@@ -613,30 +703,48 @@ class _FilesPageState extends State<FilesPage> {
       ..writeln('<title>${_escapeHtml(note.title)}</title>')
       ..writeln('<style>')
       ..writeln(
-          'body{margin:0;padding:18px;background:#060B19;color:$textHex;font-family:$fontCss;line-height:${note.lineSpacing};text-align:${note.textAlign};}')
+          'body{margin:0;padding:18px;background:$pageBg;color:$textHex;font-family:$fontCss;line-height:${note.lineSpacing};text-align:${note.textAlign};}')
       ..writeln(
-          '.slide{background:$bgHex;border:1px solid rgba(56,189,248,0.35);border-radius:18px;padding:24px;margin-bottom:20px;box-shadow:0 10px 28px rgba(0,0,0,0.45);}')
+          '.card{background:$bgHex;border:1px solid rgba(56,189,248,0.35);border-radius:16px;padding:22px;margin-bottom:18px;}')
       ..writeln(
-          '.badge{display:inline-block;font-size:11px;font-weight:700;color:#38BDF8;background:rgba(56,189,248,0.14);padding:3px 10px;border-radius:10px;margin-bottom:10px;}')
-      ..writeln('h1{margin:0 0 12px 0;font-size:24px;}')
-      ..writeln('h2{margin:14px 0 8px 0;font-size:18px;color:#38BDF8;}')
+          '.badge{display:inline-block;font-size:11px;font-weight:700;color:#0284C7;background:rgba(56,189,248,0.16);padding:3px 10px;border-radius:10px;margin-bottom:10px;}')
+      ..writeln('h1{margin:0 0 12px 0;font-size:23px;}')
+      ..writeln('h2{margin:12px 0 8px 0;font-size:18px;color:#0284C7;}')
       ..writeln(
           'table{width:100%;border-collapse:collapse;margin:12px 0;font-size:13px;}')
       ..writeln(
-          'th,td{border:1px solid rgba(148,163,184,0.35);padding:8px 10px;text-align:left;}')
-      ..writeln('th{background:rgba(13,110,253,0.22);}')
+          'th,td{border:1px solid rgba(148,163,184,0.45);padding:9px 10px;text-align:left;}')
+      ..writeln('th{background:rgba(13,110,253,0.18);font-weight:700;}')
       ..writeln('</style></head><body>');
 
-    for (int i = 0; i < slides.length; i++) {
-      buffer.writeln('<div class="slide">');
-      if (slides.length > 1 || note.docType == 'Presentation') {
+    if (note.docType == 'Sheet') {
+      buffer.writeln('<div class="card">');
+      buffer.writeln('<div class="badge">AirLink Sheet • ${note.tag}</div>');
+      buffer.writeln('<h1>${_escapeHtml(note.title)}</h1>');
+      buffer.writeln('<table>');
+      for (int r = 0; r <note.sheetRows.length; r++) {
+        final row = note.sheetRows[r];
+        final tag = r == 0 ? 'th' : 'td';
         buffer.writeln(
-            '<div class="badge">Slide ${i + 1} of ${slides.length}</div>');
+            '<tr>${row.map((c) => '<$tag>${_escapeHtml(c)}</$tag>').join()}</tr>');
       }
-      if (i == 0) {
-        buffer.writeln('<h1>${_escapeHtml(note.title)}</h1>');
+      buffer.writeln('</table></div>');
+    } else if (note.docType == 'Presentation') {
+      for (int i = 0; i <note.slides.length; i++) {
+        final s = note.slides[i];
+        buffer.writeln('<div class="card">');
+        buffer.writeln(
+            '<div class="badge">Slide ${i + 1} of ${note.slides.length}</div>');
+        buffer.writeln(
+            '<h1>${_escapeHtml(s['title'] ?? 'Slide ${i + 1}')}</h1>');
+        buffer.writeln(_markdownLikeToHtml(s['body'] ?? ''));
+        buffer.writeln('</div>');
       }
-      buffer.writeln(_markdownLikeToHtml(slides[i].trim()));
+    } else {
+      buffer.writeln('<div class="card">');
+      buffer.writeln('<div class="badge">${note.tag}</div>');
+      buffer.writeln('<h1>${_escapeHtml(note.title)}</h1>');
+      buffer.writeln(_markdownLikeToHtml(note.content));
       buffer.writeln('</div>');
     }
 
@@ -652,34 +760,17 @@ class _FilesPageState extends State<FilesPage> {
   static String _markdownLikeToHtml(String raw) {
     final lines = raw.split('\n');
     final out = StringBuffer();
-    bool inTable = false;
-
     for (final line in lines) {
       final trimmed = line.trim();
-      if (trimmed.startsWith('|') && trimmed.endsWith('|')) {
-        if (!inTable) {
-          out.writeln('<table>');
-          inTable = true;
-        }
-        if (trimmed.replaceAll(RegExp(r'[\|\-\s:]'), '').isEmpty) {
-          continue;
-        }
-        final cells = trimmed
-            .substring(1, trimmed.length - 1)
-            .split('|')
-            .map((c) => _escapeHtml(c.trim()))
-            .toList();
-        out.writeln('<tr>${cells.map((c) => '<td>$c</td>').join()}</tr>');
-        continue;
-      } else if (inTable) {
-        out.writeln('</table>');
-        inTable = false;
-      }
-
       if (trimmed.startsWith('# ')) {
         out.writeln('<h1>${_escapeHtml(trimmed.substring(2))}</h1>');
       } else if (trimmed.startsWith('## ')) {
         out.writeln('<h2>${_escapeHtml(trimmed.substring(3))}</h2>');
+      } else if (trimmed.startsWith('[x] ') || trimmed.startsWith('[X] ')) {
+        out.writeln(
+            '<div style="text-decoration:line-through;opacity:0.7;">☑ ${_escapeHtml(trimmed.substring(4))}</div>');
+      } else if (trimmed.startsWith('[ ] ')) {
+        out.writeln('<div>☐ ${_escapeHtml(trimmed.substring(4))}</div>');
       } else if (trimmed.startsWith('• ') || trimmed.startsWith('- ')) {
         out.writeln('<div>• ${_escapeHtml(trimmed.substring(2))}</div>');
       } else if (trimmed.isEmpty) {
@@ -688,8 +779,169 @@ class _FilesPageState extends State<FilesPage> {
         out.writeln('<div>${_escapeHtml(line)}</div>');
       }
     }
-    if (inTable) out.writeln('</table>');
     return out.toString();
+  }
+
+  Future<void> _showTemplateChooserAndOpen() async {
+    await showModalBottomSheet(
+      context: context,
+      backgroundColor: AppTheme.surfaceDark,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (ctx) {
+        final templates = [
+          _TemplateChoice(
+            title: 'Blank Note',
+            subtitle: 'Free-form rich writing, checklists & formatting',
+            icon: Icons.description_rounded,
+            color: const Color(0xFF38BDF8),
+            builder: () => null,
+          ),
+          _TemplateChoice(
+            title: 'PowerPoint Slide Deck',
+            subtitle:
+                'Multi-slide presentation with visual slide deck & slideshow',
+            icon: Icons.slideshow_rounded,
+            color: const Color(0xFFF59E0B),
+            builder: () => AirLinkNote(
+              id: DateTime.now().millisecondsSinceEpoch.toString(),
+              title: 'Presentation #${_notes.length + 1}',
+              content: '',
+              docType: 'Presentation',
+              tag: 'Work',
+              bgColorValue: 0xFF172554,
+              slides: const [
+                {
+                  'title': 'Project Overview',
+                  'body':
+                      '• Objective & Vision\n• Key Milestones\n• Target Outcome',
+                },
+                {
+                  'title': 'Action Plan & Summary',
+                  'body':
+                      '• Phase 1: Setup & Research\n• Phase 2: Execution & Review',
+                },
+              ],
+              updatedAt: DateTime.now(),
+            ),
+          ),
+          _TemplateChoice(
+            title: 'Excel Hisab / Expense Sheet',
+            subtitle:
+                'Interactive spreadsheet grid with +Row, +Col & Auto-Sum',
+            icon: Icons.table_chart_rounded,
+            color: AppTheme.statusGreen,
+            builder: () => AirLinkNote(
+              id: DateTime.now().millisecondsSinceEpoch.toString(),
+              title: 'Expense Sheet #${_notes.length + 1}',
+              content: '',
+              docType: 'Sheet',
+              tag: 'Personal',
+              sheetRows: const [
+                ['Item / Description', 'Date', 'Amount'],
+                ['Books & Notes', 'Today', '450'],
+                ['Travel / Metro', 'Today', '120'],
+                ['Snacks & Tea', 'Today', '80'],
+              ],
+              updatedAt: DateTime.now(),
+            ),
+          ),
+          _TemplateChoice(
+            title: 'College / Exam Study Notes',
+            subtitle:
+                'Structured study template with key definitions & checklist',
+            icon: Icons.school_rounded,
+            color: const Color(0xFFC084FC),
+            builder: () => AirLinkNote(
+              id: DateTime.now().millisecondsSinceEpoch.toString(),
+              title: 'Study Notes #${_notes.length + 1}',
+              docType: 'Note',
+              tag: 'Study',
+              content:
+                  '# Chapter / Topic Name\n\n## Key Definitions\n• Definition 1:\n• Definition 2:\n\n## Exam Revision Checklist\n[ ] Read full chapter summary\n[ ] Practice previous year questions\n[ ] Revise formulas & diagrams',
+              updatedAt: DateTime.now(),
+            ),
+          ),
+        ];
+
+        return SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(18, 12, 18, 20),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Center(
+                  child: Container(
+                    width: 40,
+                    height: 4,
+                    decoration: BoxDecoration(
+                      color: AppTheme.cardBorder,
+                      borderRadius: BorderRadius.circular(2),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 14),
+                const Text(
+                  'Create New Studio File',
+                  style: TextStyle(
+                    fontSize: 17,
+                    fontWeight: FontWeight.w800,
+                    color: Colors.white,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                const Text(
+                  'Start from a blank canvas or pick a ready-made template',
+                  style:
+                      TextStyle(fontSize: 12, color: AppTheme.textSecondary),
+                ),
+                const SizedBox(height: 12),
+                ...templates.map((t) {
+                  return Container(
+                    margin: const EdgeInsets.only(bottom: 8),
+                    decoration: AppTheme.cardDecoration(radius: 14),
+                    child: ListTile(
+                      leading: Container(
+                        width: 40,
+                        height: 40,
+                        decoration: BoxDecoration(
+                          color: t.color.withValues(alpha: 0.16),
+                          borderRadius: BorderRadius.circular(11),
+                        ),
+                        child: Icon(t.icon, color: t.color, size: 22),
+                      ),
+                      title: Text(
+                        t.title,
+                        style: const TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w700,
+                          color: Colors.white,
+                        ),
+                      ),
+                      subtitle: Text(
+                        t.subtitle,
+                        style: const TextStyle(
+                          fontSize: 11.5,
+                          color: AppTheme.textSecondary,
+                        ),
+                      ),
+                      trailing: const Icon(Icons.arrow_forward_ios_rounded,
+                          size: 14, color: AppTheme.textMuted),
+                      onTap: () {
+                        Navigator.pop(ctx);
+                        _openFullScreenNote(existing: t.builder());
+                      },
+                    ),
+                  );
+                }),
+              ],
+            ),
+          ),
+        );
+      },
+    );
   }
 
   Future<void> _openFullScreenNote({AirLinkNote? existing}) async {
@@ -707,6 +959,7 @@ class _FilesPageState extends State<FilesPage> {
           onDelete: _deleteNoteById,
           onSendToPeer: _sendNoteToConnectedPeer,
           onPreviewNote: _launchRichPreview,
+          onExportPdf: _exportAsPdf,
         ),
       ),
     );
@@ -812,20 +1065,21 @@ class _FilesPageState extends State<FilesPage> {
       if (_searchQuery.isNotEmpty) {
         final q = _searchQuery.toLowerCase();
         return n.title.toLowerCase().contains(q) ||
-            n.content.toLowerCase().contains(q);
+            n.tag.toLowerCase().contains(q) ||
+            n.summarySnippet().toLowerCase().contains(q);
       }
       return true;
     }).toList();
 
     return Scaffold(
       appBar: AirLinkTopBar(
-        title: 'AirLink Notes',
+        title: 'AirLink Studio',
         actions: [
           Padding(
             padding: const EdgeInsets.only(right: 10),
             child: IconButton(
               tooltip: 'New Note / Presentation / Sheet',
-              onPressed: () => _openFullScreenNote(),
+              onPressed: _showTemplateChooserAndOpen,
               icon: const Icon(
                 Icons.add_circle_rounded,
                 color: Color(0xFF38BDF8),
@@ -836,7 +1090,7 @@ class _FilesPageState extends State<FilesPage> {
         ],
       ),
       floatingActionButton: FloatingActionButton.extended(
-        onPressed: () => _openFullScreenNote(),
+        onPressed: _showTemplateChooserAndOpen,
         backgroundColor: AppTheme.brandBlue,
         foregroundColor: Colors.white,
         icon: const Icon(Icons.add_rounded, size: 22),
@@ -848,7 +1102,6 @@ class _FilesPageState extends State<FilesPage> {
       body: ListView(
         padding: const EdgeInsets.fromLTRB(16, 8, 16, 92),
         children: [
-          // Search Bar
           Container(
             height: 44,
             padding: const EdgeInsets.symmetric(horizontal: 14),
@@ -864,7 +1117,7 @@ class _FilesPageState extends State<FilesPage> {
                     onChanged: (val) => setState(() => _searchQuery = val),
                     style: const TextStyle(fontSize: 13, color: Colors.white),
                     decoration: const InputDecoration(
-                      hintText: 'Search saved notes, slides, sheets...',
+                      hintText: 'Search files, tags (Study, Work), slides...',
                       hintStyle:
                           TextStyle(fontSize: 12.5, color: AppTheme.textMuted),
                       border: InputBorder.none,
@@ -886,7 +1139,6 @@ class _FilesPageState extends State<FilesPage> {
           ),
           const SizedBox(height: 12),
 
-          // File Type Filter Chips
           SingleChildScrollView(
             scrollDirection: Axis.horizontal,
             child: Row(
@@ -920,12 +1172,11 @@ class _FilesPageState extends State<FilesPage> {
           const Padding(
             padding: EdgeInsets.only(left: 2, bottom: 8),
             child: Text(
-              'Tip: Press & hold any project for 2 sec to Favourite, Pin, Lock, Share or Delete',
+              'Tip: Hold any project for 2 sec to Favourite, Pin, Lock, Save PDF, Share or Delete',
               style: TextStyle(fontSize: 10.5, color: AppTheme.textMuted),
             ),
           ),
 
-          // Saved File Cards List
           if (filtered.isEmpty)
             Container(
               padding: const EdgeInsets.symmetric(vertical: 40, horizontal: 20),
@@ -946,7 +1197,7 @@ class _FilesPageState extends State<FilesPage> {
                   ),
                   const SizedBox(height: 12),
                   const Text(
-                    'No Saved Files Yet',
+                    'No Saved Studio Files Yet',
                     style: TextStyle(
                       fontSize: 15,
                       fontWeight: FontWeight.w700,
@@ -955,7 +1206,7 @@ class _FilesPageState extends State<FilesPage> {
                   ),
                   const SizedBox(height: 4),
                   const Text(
-                    'Tap + to create rich Notes, PowerPoint-style Slides, or Excel-style Sheets with auto-title, auto-save & long-press options.',
+                    'Create Notes, Visual Slide Decks, or Excel Sheets with Auto-Sum, Templates, PDF Export & Auto-Save.',
                     textAlign: TextAlign.center,
                     style: TextStyle(
                       fontSize: 12,
@@ -964,7 +1215,7 @@ class _FilesPageState extends State<FilesPage> {
                   ),
                   const SizedBox(height: 14),
                   ElevatedButton.icon(
-                    onPressed: () => _openFullScreenNote(),
+                    onPressed: _showTemplateChooserAndOpen,
                     style: ElevatedButton.styleFrom(
                       backgroundColor: AppTheme.brandBlue,
                       foregroundColor: Colors.white,
@@ -1064,7 +1315,7 @@ class _FilesPageState extends State<FilesPage> {
                                 ),
                                 const SizedBox(height: 2),
                                 Text(
-                                  '${note.docType} File • ${_formatDate(note.updatedAt)}',
+                                  '${note.docType} • ${note.tag} • ${_formatDate(note.updatedAt)}',
                                   style: const TextStyle(
                                     fontSize: 10.5,
                                     color: AppTheme.textMuted,
@@ -1095,9 +1346,9 @@ class _FilesPageState extends State<FilesPage> {
                       Text(
                         note.isLocked
                             ? '🔒 Locked project — Tap or press & hold to unlock'
-                            : (note.content.isEmpty
+                            : (note.summarySnippet().isEmpty
                                 ? 'Tap to open & edit file...'
-                                : note.content),
+                                : note.summarySnippet()),
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
@@ -1122,7 +1373,22 @@ class _FilesPageState extends State<FilesPage> {
   }
 }
 
-/// Triggers the action pop-up when pressed & held for ~2 seconds
+class _TemplateChoice {
+  final String title;
+  final String subtitle;
+  final IconData icon;
+  final Color color;
+  final AirLinkNote? Function() builder;
+
+  _TemplateChoice({
+    required this.title,
+    required this.subtitle,
+    required this.icon,
+    required this.color,
+    required this.builder,
+  });
+}
+
 class _HoldableProjectCard extends StatefulWidget {
   final Widget child;
   final VoidCallback onTap;
@@ -1185,6 +1451,7 @@ class _FullScreenStudioEditorPage extends StatefulWidget {
   final Future<void> Function(String id) onDelete;
   final Future<void> Function(AirLinkNote note) onSendToPeer;
   final Future<void> Function(AirLinkNote note) onPreviewNote;
+  final Future<void> Function(AirLinkNote note) onExportPdf;
 
   const _FullScreenStudioEditorPage({
     this.existingNote,
@@ -1193,6 +1460,7 @@ class _FullScreenStudioEditorPage extends StatefulWidget {
     required this.onDelete,
     required this.onSendToPeer,
     required this.onPreviewNote,
+    required this.onExportPdf,
   });
 
   @override
@@ -1205,7 +1473,11 @@ class _FullScreenStudioEditorPageState
   late final String _noteId;
   late final TextEditingController _titleCtrl;
   late final TextEditingController _contentCtrl;
+  late final TextEditingController _slideTitleCtrl;
+  late final TextEditingController _slideBodyCtrl;
+
   late String _docType;
+  late String _tag;
   late String _fontFamily;
   late int _textColorValue;
   late int _bgColorValue;
@@ -1214,8 +1486,25 @@ class _FullScreenStudioEditorPageState
   late bool _isPinned;
   late bool _isFavorite;
   late String _lockPin;
+
+  late List<dynamic> _sheetRows;
+  late List<dynamic> _slides;
+  int _activeSlideIndex = 0;
+
+  final List<String> _undoStack = [];
+  final List<String> _redoStack = [];
+  bool _isApplyingUndoRedo = false;
+
   Timer? _debounce;
   String _saveStatus = 'Auto-save active';
+
+  static const List<String> _tags = [
+    'General',
+    'Study',
+    'Work',
+    'Personal',
+    'Code',
+  ];
 
   static const List<int> _paletteColors = [
     0xFFF8FAFC,
@@ -1244,6 +1533,7 @@ class _FullScreenStudioEditorPageState
     _contentCtrl =
         TextEditingController(text: widget.existingNote?.content ?? '');
     _docType = widget.existingNote?.docType ?? 'Note';
+    _tag = widget.existingNote?.tag ?? 'General';
     _fontFamily = widget.existingNote?.fontFamily ?? 'sans';
     _textColorValue = widget.existingNote?.textColorValue ?? 0xFFF8FAFC;
     _bgColorValue = widget.existingNote?.bgColorValue ?? 0xFF0F172A;
@@ -1252,6 +1542,27 @@ class _FullScreenStudioEditorPageState
     _isPinned = widget.existingNote?.isPinned ?? false;
     _isFavorite = widget.existingNote?.isFavorite ?? false;
     _lockPin = widget.existingNote?.lockPin ?? '';
+
+    _sheetRows = (widget.existingNote?.sheetRows ??
+            [
+              ['Item', 'Qty / Date', 'Amount'],
+              ['Item 1', '1', '0'],
+              ['Item 2', '1', '0'],
+            ])
+        .map((r) => List<String>.from(r))
+        .toList();
+
+    _slides = (widget.existingNote?.slides ??
+            [
+              {'title': 'Slide 1 Title', 'body': '• Key point 1\n• Key point 2'},
+            ])
+        .map((s) => Map<String, String>.from(s))
+        .toList();
+
+    _slideTitleCtrl =
+        TextEditingController(text: _slides.first['title'] ?? '');
+    _slideBodyCtrl = TextEditingController(text: _slides.first['body'] ?? '');
+    _undoStack.add(_contentCtrl.text);
   }
 
   @override
@@ -1259,7 +1570,41 @@ class _FullScreenStudioEditorPageState
     _debounce?.cancel();
     _titleCtrl.dispose();
     _contentCtrl.dispose();
+    _slideTitleCtrl.dispose();
+    _slideBodyCtrl.dispose();
     super.dispose();
+  }
+
+  void _syncActiveSlideFromControllers() {
+    if (_activeSlideIndex>= 0 && _activeSlideIndex <_slides.length) {
+      _slides[_activeSlideIndex] = {
+        'title': _slideTitleCtrl.text,
+        'body': _slideBodyCtrl.text,
+      };
+    }
+  }
+
+  void _switchToSlide(int index) {
+    _syncActiveSlideFromControllers();
+    setState(() {
+      _activeSlideIndex = index.clamp(0, _slides.length - 1);
+      _slideTitleCtrl.text = _slides[_activeSlideIndex]['title'] ?? '';
+      _slideBodyCtrl.text = _slides[_activeSlideIndex]['body'] ?? '';
+    });
+  }
+
+  void _addNewSlide() {
+    _syncActiveSlideFromControllers();
+    setState(() {
+      _slides.add({
+        'title': 'Slide ${_slides.length + 1}',
+        'body': '• Add your bullet points here',
+      });
+      _activeSlideIndex = _slides.length - 1;
+      _slideTitleCtrl.text = _slides[_activeSlideIndex]['title'] ?? '';
+      _slideBodyCtrl.text = _slides[_activeSlideIndex]['body'] ?? '';
+    });
+    _scheduleAutoSave();
   }
 
   bool _looksLikeHtml(String text) {
@@ -1275,9 +1620,21 @@ class _FullScreenStudioEditorPageState
     final manual = _titleCtrl.text.trim();
     if (manual.isNotEmpty) return manual;
 
+    if (_docType == 'Presentation' && _slides.isNotEmpty) {
+      final st = (_slides.first['title'] ?? '').trim();
+      if (st.isNotEmpty && st != 'Slide 1 Title') return st;
+    }
+
+    if (_docType == 'Sheet' && _sheetRows.length> 1) {
+      final firstCell = _sheetRows[1].first.trim();
+      if (firstCell.isNotEmpty && firstCell != 'Item 1') {
+        return '$firstCell Sheet';
+      }
+    }
+
     final firstNonEmptyLine = _contentCtrl.text
         .split('\n')
-        .map((l) => l.replaceAll(RegExp(r'^[#\-\*\|\s]+'), '').trim())
+        .map((l) => l.replaceAll(RegExp(r'^[#\-\*\[\]\sxX\|]+'), '').trim())
         .firstWhere((l) => l.isNotEmpty, orElse: () => '');
 
     if (firstNonEmptyLine.isNotEmpty) {
@@ -1289,17 +1646,21 @@ class _FullScreenStudioEditorPageState
   }
 
   AirLinkNote _buildCurrentNote() {
+    _syncActiveSlideFromControllers();
     final body = _contentCtrl.text;
     return AirLinkNote(
       id: _noteId,
       title: _autoGenerateTitle(),
       content: body,
       docType: _docType,
+      tag: _tag,
       fontFamily: _fontFamily,
       textColorValue: _textColorValue,
       bgColorValue: _bgColorValue,
       lineSpacing: _lineSpacing,
       textAlign: _textAlign,
+      sheetRows: _sheetRows.map((r) => List<String>.from(r)).toList(),
+      slides: _slides.map((s) => Map<String, String>.from(s)).toList(),
       isPinned: _isPinned,
       isFavorite: _isFavorite,
       lockPin: _lockPin,
@@ -1309,9 +1670,6 @@ class _FullScreenStudioEditorPageState
   }
 
   void _scheduleAutoSave() {
-    if (_titleCtrl.text.trim().isEmpty && _contentCtrl.text.trim().isEmpty) {
-      return;
-    }
     setState(() => _saveStatus = 'Saving file...');
     _debounce?.cancel();
     _debounce = Timer(const Duration(milliseconds: 350), () async {
@@ -1320,9 +1678,6 @@ class _FullScreenStudioEditorPageState
   }
 
   Future<void> _commitSaveNow() async {
-    if (_titleCtrl.text.trim().isEmpty && _contentCtrl.text.trim().isEmpty) {
-      return;
-    }
     final note = _buildCurrentNote();
     await widget.onAutoSave(note);
     if (mounted) {
@@ -1331,15 +1686,55 @@ class _FullScreenStudioEditorPageState
   }
 
   void _insertSnippet(String snippet) {
-    final text = _contentCtrl.text;
-    final sel = _contentCtrl.selection;
+    final ctrl = _docType == 'Presentation' ? _slideBodyCtrl : _contentCtrl;
+    final text = ctrl.text;
+    final sel = ctrl.selection;
     final start = sel.isValid ? sel.start : text.length;
     final end = sel.isValid ? sel.end : text.length;
     final updated = text.replaceRange(start, end, snippet);
-    _contentCtrl.value = TextEditingValue(
+    ctrl.value = TextEditingValue(
       text: updated,
       selection: TextSelection.collapsed(offset: start + snippet.length),
     );
+    if (_docType == 'Note') {
+      _recordUndo(updated);
+    }
+    _scheduleAutoSave();
+  }
+
+  void _recordUndo(String text) {
+    if (_isApplyingUndoRedo) return;
+    if (_undoStack.isEmpty || _undoStack.last != text) {
+      _undoStack.add(text);
+      if (_undoStack.length> 40) _undoStack.removeAt(0);
+      _redoStack.clear();
+    }
+  }
+
+  void _undo() {
+    if (_undoStack.length <= 1) return;
+    _isApplyingUndoRedo = true;
+    final current = _undoStack.removeLast();
+    _redoStack.add(current);
+    final prev = _undoStack.last;
+    _contentCtrl.value = TextEditingValue(
+      text: prev,
+      selection: TextSelection.collapsed(offset: prev.length),
+    );
+    _isApplyingUndoRedo = false;
+    _scheduleAutoSave();
+  }
+
+  void _redo() {
+    if (_redoStack.isEmpty) return;
+    _isApplyingUndoRedo = true;
+    final next = _redoStack.removeLast();
+    _undoStack.add(next);
+    _contentCtrl.value = TextEditingValue(
+      text: next,
+      selection: TextSelection.collapsed(offset: next.length),
+    );
+    _isApplyingUndoRedo = false;
     _scheduleAutoSave();
   }
 
@@ -1354,16 +1749,90 @@ class _FullScreenStudioEditorPageState
     }
   }
 
+  double _computeNumericTotalForLastColumn() {
+    if (_sheetRows.length <= 1) return 0.0;
+    double sum = 0.0;
+    for (int r = 1; r <_sheetRows.length; r++) {
+      final row = _sheetRows[r];
+      if (row.isEmpty) continue;
+      final raw = row.last.replaceAll(RegExp(r'[^0-9.\-]'), '');
+      final val = double.tryParse(raw);
+      if (val != null) sum += val;
+    }
+    return sum;
+  }
+
+  Future<void> _editSheetCell(int r, int c) async {
+    final cellCtrl = TextEditingController(text: _sheetRows[r][c]);
+    await showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: AppTheme.surfaceDark,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        title: Text(
+          r == 0 ? 'Edit Column Header' : 'Edit Cell (Row $r, Col ${c + 1})',
+          style: const TextStyle(
+              fontSize: 15, fontWeight: FontWeight.w800, color: Colors.white),
+        ),
+        content: TextField(
+          controller: cellCtrl,
+          autofocus: true,
+          style: const TextStyle(color: Colors.white, fontSize: 15),
+          decoration: InputDecoration(
+            filled: true,
+            fillColor: AppTheme.surfaceElevated,
+            border:
+                OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Cancel',
+                style: TextStyle(color: AppTheme.textSecondary)),
+          ),
+          ElevatedButton(
+            onPressed: () {
+              setState(() {
+                _sheetRows[r][c] = cellCtrl.text;
+              });
+              Navigator.pop(ctx);
+              _scheduleAutoSave();
+            },
+            style: ElevatedButton.styleFrom(
+              backgroundColor: AppTheme.brandBlue,
+              foregroundColor: Colors.white,
+            ),
+            child: const Text('Update'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  String _liveFooterStats() {
+    if (_docType == 'Sheet') {
+      final total = _computeNumericTotalForLastColumn();
+      return '${_sheetRows.length} Rows × ${_sheetRows.first.length} Cols • Last Col Sum: ${total.toStringAsFixed(total % 1 == 0 ? 0 : 2)}';
+    }
+    if (_docType == 'Presentation') {
+      return 'Slide ${_activeSlideIndex + 1} of ${_slides.length} • Tap thumbnails above to switch slides';
+    }
+    final words = _contentCtrl.text
+        .trim()
+        .split(RegExp(r'\s+'))
+        .where((w) => w.isNotEmpty)
+        .length;
+    return 'Words: $words • Chars: ${_contentCtrl.text.length}';
+  }
+
   @override
   Widget build(BuildContext context) {
     return PopScope(
       canPop: true,
       onPopInvokedWithResult: (didPop, _) {
         _debounce?.cancel();
-        if (_titleCtrl.text.trim().isNotEmpty ||
-            _contentCtrl.text.trim().isNotEmpty) {
-          unawaited(widget.onAutoSave(_buildCurrentNote()));
-        }
+        unawaited(widget.onAutoSave(_buildCurrentNote()));
       },
       child: Scaffold(
         backgroundColor: AppTheme.bgBlack,
@@ -1401,6 +1870,26 @@ class _FullScreenStudioEditorPageState
             ],
           ),
           actions: [
+            if (_docType == 'Note') ...[
+              IconButton(
+                tooltip: 'Undo',
+                onPressed: _undoStack.length> 1 ? _undo : null,
+                icon: Icon(Icons.undo_rounded,
+                    size: 20,
+                    color: _undoStack.length> 1
+                        ? Colors.white
+                        : AppTheme.textMuted),
+              ),
+              IconButton(
+                tooltip: 'Redo',
+                onPressed: _redoStack.isNotEmpty ? _redo : null,
+                icon: Icon(Icons.redo_rounded,
+                    size: 20,
+                    color: _redoStack.isNotEmpty
+                        ? Colors.white
+                        : AppTheme.textMuted),
+              ),
+            ],
             IconButton(
               tooltip: 'Present / Preview File',
               onPressed: () async {
@@ -1408,21 +1897,16 @@ class _FullScreenStudioEditorPageState
                 await widget.onPreviewNote(_buildCurrentNote());
               },
               icon: const Icon(Icons.play_circle_fill_rounded,
-                  color: Color(0xFF38BDF8), size: 24),
+                  color: Color(0xFF38BDF8), size: 23),
             ),
             IconButton(
-              tooltip: _isFavorite ? 'Remove Favourite' : 'Add Favourite',
+              tooltip: 'Save as PDF',
               onPressed: () async {
-                setState(() => _isFavorite = !_isFavorite);
                 await _commitSaveNow();
+                await widget.onExportPdf(_buildCurrentNote());
               },
-              icon: Icon(
-                _isFavorite ? Icons.star_rounded : Icons.star_outline_rounded,
-                color: _isFavorite
-                    ? const Color(0xFFFBBF24)
-                    : AppTheme.textSecondary,
-                size: 21,
-              ),
+              icon: const Icon(Icons.picture_as_pdf_rounded,
+                  color: Color(0xFFFB7185), size: 21),
             ),
             IconButton(
               tooltip: 'Send File Offline to Peer',
@@ -1433,70 +1917,78 @@ class _FullScreenStudioEditorPageState
               icon: const Icon(Icons.send_rounded,
                   color: AppTheme.statusGreen, size: 20),
             ),
-            if (widget.existingNote != null)
-              IconButton(
-                tooltip: 'Delete File',
-                onPressed: () async {
-                  await widget.onDelete(_noteId);
-                  if (context.mounted) Navigator.pop(context);
-                },
-                icon: const Icon(Icons.delete_outline_rounded,
-                    color: Color(0xFFF87171), size: 20),
-              ),
           ],
         ),
         body: Column(
           children: [
-            // Mode Switcher Bar (Note / Presentation / Sheet)
             Container(
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
               color: AppTheme.surfaceDark,
               child: Row(
-                children: ['Note', 'Presentation', 'Sheet'].map((mode) {
-                  final active = _docType == mode;
-                  return Expanded(
-                    child: GestureDetector(
-                      onTap: () {
-                        setState(() => _docType = mode);
-                        if (mode == 'Sheet' &&
-                            !_contentCtrl.text.contains('|')) {
-                          _insertSnippet(
-                              '| Column A | Column B | Column C |\n| --- | --- | --- |\n| Item 1 | Value 1 | Notes |\n| Item 2 | Value 2 | Notes |\n');
-                        } else if (mode == 'Presentation' &&
-                            _contentCtrl.text.trim().isEmpty) {
-                          _insertSnippet(
-                              '# Slide 1 Heading\n• Key point 1\n• Key point 2\n\n--- SLIDE ---\n# Slide 2 Heading\n• Summary & Next Steps\n');
-                        } else {
+                children: [
+                  ...['Note', 'Presentation', 'Sheet'].map((mode) {
+                    final active = _docType == mode;
+                    return Expanded(
+                      child: GestureDetector(
+                        onTap: () {
+                          setState(() => _docType = mode);
                           _scheduleAutoSave();
-                        }
-                      },
-                      child: Container(
-                        margin: const EdgeInsets.symmetric(horizontal: 3),
-                        padding: const EdgeInsets.symmetric(vertical: 7),
-                        decoration: BoxDecoration(
-                          color: active
-                              ? AppTheme.brandBlue
-                              : AppTheme.surfaceElevated,
-                          borderRadius: BorderRadius.circular(10),
-                        ),
-                        child: Text(
-                          mode,
-                          textAlign: TextAlign.center,
-                          style: TextStyle(
-                            fontSize: 11.5,
-                            fontWeight: FontWeight.w700,
-                            color:
-                                active ? Colors.white : AppTheme.textSecondary,
+                        },
+                        child: Container(
+                          margin: const EdgeInsets.symmetric(horizontal: 3),
+                          padding: const EdgeInsets.symmetric(vertical: 7),
+                          decoration: BoxDecoration(
+                            color: active
+                                ? AppTheme.brandBlue
+                                : AppTheme.surfaceElevated,
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                          child: Text(
+                            mode,
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w700,
+                              color: active
+                                  ? Colors.white
+                                  : AppTheme.textSecondary,
+                            ),
                           ),
                         ),
                       ),
+                    );
+                  }),
+                  const SizedBox(width: 6),
+                  GestureDetector(
+                    onTap: () {
+                      final idx = _tags.indexOf(_tag);
+                      setState(() => _tag = _tags[(idx + 1) % _tags.length]);
+                      _scheduleAutoSave();
+                    },
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 10, vertical: 7),
+                      decoration: BoxDecoration(
+                        color: const Color(0x1F38BDF8),
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(
+                            color:
+                                const Color(0xFF38BDF8).withValues(alpha: 0.4)),
+                      ),
+                      child: Text(
+                        '#$_tag',
+                        style: const TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w700,
+                          color: Color(0xFF38BDF8),
+                        ),
+                      ),
                     ),
-                  );
-                }).toList(),
+                  ),
+                ],
               ),
             ),
 
-            // Rich Formatting Toolbar
             Container(
               height: 48,
               padding: const EdgeInsets.symmetric(horizontal: 10),
@@ -1510,27 +2002,63 @@ class _FullScreenStudioEditorPageState
               child: ListView(
                 scrollDirection: Axis.horizontal,
                 children: [
-                  _ToolChip(
-                    label: 'H1 Title',
-                    onTap: () => _insertSnippet('\n# '),
-                  ),
-                  _ToolChip(
-                    label: 'H2 Sub',
-                    onTap: () => _insertSnippet('\n## '),
-                  ),
-                  _ToolChip(
-                    label: '• List',
-                    onTap: () => _insertSnippet('\n• '),
-                  ),
-                  _ToolChip(
-                    label: '+ Slide',
-                    onTap: () => _insertSnippet('\n\n--- SLIDE ---\n# '),
-                  ),
-                  _ToolChip(
-                    label: '+ Table',
-                    onTap: () => _insertSnippet(
-                        '\n| Col 1 | Col 2 | Col 3 |\n| --- | --- | --- |\n| Data | Data | Data |\n'),
-                  ),
+                  if (_docType == 'Sheet') ...[
+                    _ToolChip(
+                      label: '+ Row',
+                      onTap: () {
+                        setState(() {
+                          final cols = _sheetRows.first.length;
+                          _sheetRows.add(List<String>.filled(cols, ''));
+                        });
+                        _scheduleAutoSave();
+                      },
+                    ),
+                    _ToolChip(
+                      label: '+ Col',
+                      onTap: () {
+                        setState(() {
+                          for (int r = 0; r <_sheetRows.length; r++) {
+                            _sheetRows[r].add(r == 0
+                                ? 'Col ${_sheetRows[0].length + 1}'
+                                : '');
+                          }
+                        });
+                        _scheduleAutoSave();
+                      },
+                    ),
+                    _ToolChip(
+                      label: 'Σ Add Total Row',
+                      onTap: () {
+                        final total = _computeNumericTotalForLastColumn();
+                        setState(() {
+                          final cols = _sheetRows.first.length;
+                          final row = List<String>.filled(cols, '');
+                          row[0] = 'TOTAL';
+                          row[cols - 1] = total
+                              .toStringAsFixed(total % 1 == 0 ? 0 : 2);
+                          _sheetRows.add(row);
+                        });
+                        _scheduleAutoSave();
+                      },
+                    ),
+                  ] else ...[
+                    _ToolChip(
+                      label: 'H1 Title',
+                      onTap: () => _insertSnippet('\n# '),
+                    ),
+                    _ToolChip(
+                      label: 'H2 Sub',
+                      onTap: () => _insertSnippet('\n## '),
+                    ),
+                    _ToolChip(
+                      label: '☑ Check',
+                      onTap: () => _insertSnippet('\n[ ] '),
+                    ),
+                    _ToolChip(
+                      label: '• Bullet',
+                      onTap: () => _insertSnippet('\n• '),
+                    ),
+                  ],
                   _ToolChip(
                     label: 'Font: ${_fontFamily.toUpperCase()}',
                     onTap: () {
@@ -1597,7 +2125,7 @@ class _FullScreenStudioEditorPageState
                     );
                   }),
                   _ToolChip(
-                    label: 'Page BG',
+                    label: 'Theme BG',
                     onTap: () {
                       final idx = _canvasColors.indexOf(_bgColorValue);
                       setState(() {
@@ -1611,11 +2139,86 @@ class _FullScreenStudioEditorPageState
               ),
             ),
 
-            // Full-Screen Editable Document / Slide Canvas
+            if (_docType == 'Presentation')
+              Container(
+                height: 54,
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                color: AppTheme.surfaceDark,
+                child: ListView.builder(
+                  scrollDirection: Axis.horizontal,
+                  itemCount: _slides.length + 1,
+                  itemBuilder: (ctx, idx) {
+                    if (idx == _slides.length) {
+                      return GestureDetector(
+                        onTap: _addNewSlide,
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 12),
+                          margin: const EdgeInsets.only(left: 4),
+                          decoration: BoxDecoration(
+                            color: const Color(0x1F38BDF8),
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(
+                                color: const Color(0xFF38BDF8)
+                                    .withValues(alpha: 0.5)),
+                          ),
+                          child: const Row(
+                            children: [
+                              Icon(Icons.add_rounded,
+                                  size: 16, color: Color(0xFF38BDF8)),
+                              SizedBox(width: 4),
+                              Text(
+                                'Add Slide',
+                                style: TextStyle(
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w700,
+                                  color: Color(0xFF38BDF8),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      );
+                    }
+                    final active = idx == _activeSlideIndex;
+                    return GestureDetector(
+                      onTap: () => _switchToSlide(idx),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 12),
+                        margin: const EdgeInsets.only(right: 6),
+                        decoration: BoxDecoration(
+                          color: active
+                              ? AppTheme.brandBlue
+                              : AppTheme.surfaceElevated,
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(
+                            color: active
+                                ? const Color(0xFF38BDF8)
+                                : AppTheme.cardBorder,
+                          ),
+                        ),
+                        child: Center(
+                          child: Text(
+                            'Slide ${idx + 1}',
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w700,
+                              color: active
+                                  ? Colors.white
+                                  : AppTheme.textSecondary,
+                            ),
+                          ),
+                        ),
+                      ),
+                    );
+                  },
+                ),
+              ),
+
             Expanded(
               child: Container(
-                margin: const EdgeInsets.all(14),
-                padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
+                margin: const EdgeInsets.fromLTRB(14, 12, 14, 8),
+                padding: const EdgeInsets.fromLTRB(16, 12, 16, 14),
                 decoration: BoxDecoration(
                   color: Color(_bgColorValue),
                   borderRadius: BorderRadius.circular(18),
@@ -1628,7 +2231,7 @@ class _FullScreenStudioEditorPageState
                       onChanged: (_) => _scheduleAutoSave(),
                       textAlign: _resolveTextAlign(),
                       style: TextStyle(
-                        fontSize: 21,
+                        fontSize: 19,
                         fontWeight: FontWeight.w800,
                         color: Color(_textColorValue),
                         fontFamily: _fontFamily == 'mono'
@@ -1636,44 +2239,171 @@ class _FullScreenStudioEditorPageState
                             : (_fontFamily == 'serif' ? 'serif' : null),
                       ),
                       decoration: const InputDecoration(
-                        hintText: 'File Title (Auto-generates if left blank)...',
+                        hintText: 'File Name (Auto-generates if left blank)...',
                         hintStyle: TextStyle(
-                          fontSize: 18,
+                          fontSize: 17,
                           fontWeight: FontWeight.w700,
                           color: AppTheme.textMuted,
                         ),
                         border: InputBorder.none,
+                        isDense: true,
                       ),
                     ),
                     const Divider(color: AppTheme.cardBorder, height: 14),
-                    Expanded(
-                      child: TextField(
-                        controller: _contentCtrl,
-                        onChanged: (_) => _scheduleAutoSave(),
-                        maxLines: null,
-                        expands: true,
-                        textAlign: _resolveTextAlign(),
-                        textAlignVertical: TextAlignVertical.top,
-                        style: TextStyle(
-                          fontSize: 15,
-                          height: _lineSpacing,
-                          color: Color(_textColorValue),
-                          fontFamily: _fontFamily == 'mono'
-                              ? 'monospace'
-                              : (_fontFamily == 'serif' ? 'serif' : null),
-                        ),
-                        decoration: const InputDecoration(
-                          hintText:
-                              'Write your Note, Presentation Slides, or Excel Table here...\nUse the toolbar above for H1/H2 Titles, Fonts, Colors, Spacing, Slides & Tables.',
-                          hintStyle: TextStyle(
-                            fontSize: 13.5,
-                            color: AppTheme.textMuted,
+
+                    if (_docType == 'Sheet')
+                      Expanded(
+                        child: SingleChildScrollView(
+                          scrollDirection: Axis.vertical,
+                          child: SingleChildScrollView(
+                            scrollDirection: Axis.horizontal,
+                            child: Table(
+                              defaultColumnWidth: const FixedColumnWidth(118),
+                              border: TableBorder.all(
+                                color: const Color(0xFF38BDF8)
+                                    .withValues(alpha: 0.35),
+                                width: 1,
+                              ),
+                              children:
+                                  List.generate(_sheetRows.length, (rIdx) {
+                                final row = _sheetRows[rIdx];
+                                final isHeader = rIdx == 0;
+                                return TableRow(
+                                  decoration: BoxDecoration(
+                                    color: isHeader
+                                        ? const Color(0x2E0D6EFD)
+                                        : Colors.transparent,
+                                  ),
+                                  children:
+                                      List.generate(row.length, (cIdx) {
+                                    return InkWell(
+                                      onTap: () => _editSheetCell(rIdx, cIdx),
+                                      child: Padding(
+                                        padding: const EdgeInsets.symmetric(
+                                            horizontal: 10, vertical: 11),
+                                        child: Text(
+                                          row[cIdx].isEmpty
+                                              ? (isHeader ? 'Header' : '—')
+                                              : row[cIdx],
+                                          style: TextStyle(
+                                            fontSize: 13,
+                                            fontWeight: isHeader
+                                                ? FontWeight.w800
+                                                : FontWeight.w500,
+                                            color: isHeader
+                                                ? const Color(0xFF38BDF8)
+                                                : Color(_textColorValue),
+                                          ),
+                                        ),
+                                      ),
+                                    );
+                                  }),
+                                );
+                              }),
+                            ),
                           ),
-                          border: InputBorder.none,
+                        ),
+                      )
+                    else if (_docType == 'Presentation')
+                      Expanded(
+                        child: Column(
+                          children: [
+                            TextField(
+                              controller: _slideTitleCtrl,
+                              onChanged: (_) => _scheduleAutoSave(),
+                              textAlign: _resolveTextAlign(),
+                              style: TextStyle(
+                                fontSize: 18,
+                                fontWeight: FontWeight.w800,
+                                color: const Color(0xFFFBBF24),
+                                fontFamily: _fontFamily == 'mono'
+                                    ? 'monospace'
+                                    : (_fontFamily == 'serif' ? 'serif' : null),
+                              ),
+                              decoration: InputDecoration(
+                                hintText:
+                                    'Slide ${_activeSlideIndex + 1} Heading...',
+                                hintStyle: const TextStyle(
+                                    color: AppTheme.textMuted, fontSize: 16),
+                                border: InputBorder.none,
+                              ),
+                            ),
+                            Expanded(
+                              child: TextField(
+                                controller: _slideBodyCtrl,
+                                onChanged: (_) => _scheduleAutoSave(),
+                                maxLines: null,
+                                expands: true,
+                                textAlign: _resolveTextAlign(),
+                                textAlignVertical: TextAlignVertical.top,
+                                style: TextStyle(
+                                  fontSize: 15,
+                                  height: _lineSpacing,
+                                  color: Color(_textColorValue),
+                                  fontFamily: _fontFamily == 'mono'
+                                      ? 'monospace'
+                                      : (_fontFamily == 'serif'
+                                          ? 'serif'
+                                          : null),
+                                ),
+                                decoration: const InputDecoration(
+                                  hintText:
+                                      'Write slide bullet points & content...',
+                                  hintStyle: TextStyle(
+                                      color: AppTheme.textMuted, fontSize: 14),
+                                  border: InputBorder.none,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      )
+                    else
+                      Expanded(
+                        child: TextField(
+                          controller: _contentCtrl,
+                          onChanged: (val) {
+                            _recordUndo(val);
+                            _scheduleAutoSave();
+                          },
+                          maxLines: null,
+                          expands: true,
+                          textAlign: _resolveTextAlign(),
+                          textAlignVertical: TextAlignVertical.top,
+                          style: TextStyle(
+                            fontSize: 15,
+                            height: _lineSpacing,
+                            color: Color(_textColorValue),
+                            fontFamily: _fontFamily == 'mono'
+                                ? 'monospace'
+                                : (_fontFamily == 'serif' ? 'serif' : null),
+                          ),
+                          decoration: const InputDecoration(
+                            hintText:
+                                'Start writing your note, checklist ([ ]), or HTML/CSS/JS code...',
+                            hintStyle: TextStyle(
+                              fontSize: 13.5,
+                              color: AppTheme.textMuted,
+                            ),
+                            border: InputBorder.none,
+                          ),
                         ),
                       ),
-                    ),
                   ],
+                ),
+              ),
+            ),
+
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 7),
+              color: AppTheme.surfaceDark,
+              child: Text(
+                _liveFooterStats(),
+                style: const TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w600,
+                  color: AppTheme.textSecondary,
                 ),
               ),
             ),

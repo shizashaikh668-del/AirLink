@@ -1,3 +1,7 @@
+import android.print.PrintAttributes
+import android.print.PrintManager
+import android.webkit.WebView
+import android.webkit.WebViewClient
 package com.sajid.airlink.airlink
 
 import android.app.NotificationChannel
@@ -45,7 +49,7 @@ class MainActivity : FlutterActivity() {
         }
 
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, SHARE_CHANNEL).setMethodCallHandler { call, result ->
-            if (call.method == "shareProject") {
+                        if (call.method == "shareProject") {
                 val filePath = call.argument<String>("filePath")
                 val text = call.argument<String>("text") ?: ""
                 val title = call.argument<String>("title") ?: "Share AirLink Project"
@@ -54,6 +58,15 @@ class MainActivity : FlutterActivity() {
                     result.success(true)
                 } catch (e: Exception) {
                     result.error("SHARE_FAILED", e.message, null)
+                }
+            } else if (call.method == "exportPdf") {
+                val html = call.argument<String>("html") ?: ""
+                val title = call.argument<String>("title") ?: "AirLink_Document"
+                try {
+                    exportHtmlToPdf(html, title)
+                    result.success(true)
+                } catch (e: Exception) {
+                    result.error("PDF_FAILED", e.message, null)
                 }
             } else {
                 result.notImplemented()
@@ -173,5 +186,33 @@ class MainActivity : FlutterActivity() {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
         startActivity(chooser)
+    }
+
+    private var activePrintWebView: WebView? = null
+
+    private fun exportHtmlToPdf(html: String, title: String) {
+        runOnUiThread {
+            val webView = WebView(this)
+            webView.settings.javaScriptEnabled = false
+            webView.webViewClient = object : WebViewClient() {
+                override fun onPageFinished(view: WebView?, url: String?) {
+                    val printManager = getSystemService(Context.PRINT_SERVICE) as? PrintManager
+                    if (printManager != null && view != null) {
+                        val jobName = title.replace(Regex("[^a-zA-Z0-9_\\-]"), "_").ifEmpty { "AirLink_Doc" }
+                        val printAdapter = view.createPrintDocumentAdapter(jobName)
+                        printManager.print(
+                            jobName,
+                            printAdapter,
+                            PrintAttributes.Builder()
+                                .setMediaSize(PrintAttributes.MediaSize.ISO_A4)
+                                .build()
+                        )
+                    }
+                    activePrintWebView = null
+                }
+            }
+            activePrintWebView = webView
+            webView.loadDataWithBaseURL(null, html, "text/html", "UTF-8", null)
+        }
     }
 }
