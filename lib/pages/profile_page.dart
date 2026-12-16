@@ -29,7 +29,7 @@ class ProfilePage extends StatefulWidget {
 class _ProfilePageState extends State<ProfilePage> {
   final P2PService _p2p = P2PService.instance;
 
-  String _bioStatus = 'Offline P2P Ready ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€šÃ‚Â¢ Instant Transfer';
+  String _bioStatus = 'Offline P2P Ready ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡Ãƒâ€šÃ‚Â¬ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¢ Instant Transfer';
   String _roomPin = '';
   String _avatarImagePath = '';
   bool _autoAcceptTrusted = true;
@@ -55,9 +55,9 @@ class _ProfilePageState extends State<ProfilePage> {
     if (!mounted) return;
     setState(() {
       _bioStatus = prefs.getString('airlink_bio') ??
-          'Offline P2P Ready ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€šÃ‚Â¢ Instant Transfer';
+          'Offline P2P Ready ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡Ãƒâ€šÃ‚Â¬ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¢ Instant Transfer';
       _roomPin = prefs.getString('airlink_room_pin') ?? '';
-      _avatarImagePath = prefs.getString('airlink_avatar_path') ?? '';
+      _avatarImagePath = IdentityManager.avatarPath;
       _autoAcceptTrusted = prefs.getBool('airlink_auto_accept_trusted') ?? true;
       _avatarThemeIdx = prefs.getInt('airlink_avatar_theme') ?? 0;
     });
@@ -330,7 +330,12 @@ class _ProfilePageState extends State<ProfilePage> {
   }
 
   void _onUpdate() {
-    if (mounted) setState(() {});
+    if (mounted) {
+      setState(() {
+        _bioStatus = IdentityManager.bioStatus;
+        _avatarImagePath = IdentityManager.avatarPath;
+      });
+    }
   }
 
   @override
@@ -636,7 +641,7 @@ class _ProfilePageState extends State<ProfilePage> {
                         ),
                         icon: const Icon(Icons.edit_rounded, size: 17),
                         label: const Text(
-                          'Edit Name & ID',
+                          'Edit Profile & ID',
                           style: TextStyle(
                               fontSize: 12.5, fontWeight: FontWeight.w700),
                         ),
