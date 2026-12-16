@@ -528,8 +528,8 @@ class _InlineMediaBrowserState extends State<InlineMediaBrowser> {
                           ),
                           Text(
                             _isSelectionMode
-                                ? 'Tap items to mark â€¢ Tap bottom-left icon to zoom/play'
-                                : 'Tap to open/play â€¢ Press & hold 2s to select',
+                                ? 'Tap items to mark Ã¢â‚¬Â¢ Tap bottom-left icon to zoom/play'
+                                : 'Tap to open/play Ã¢â‚¬Â¢ Press & hold 2s to select',
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: const TextStyle(

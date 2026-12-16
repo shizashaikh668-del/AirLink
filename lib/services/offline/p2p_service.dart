@@ -427,6 +427,7 @@ class P2PService extends ChangeNotifier {
               ? clients.first.username
               : 'Group Room (${clients.length + 1} devices)';
           _statusMessage = 'Connected: $_connectedPeerName';
+          _sendIdentityHandshake();
           flushPendingMessages();
         }
         notifyListeners();
@@ -481,6 +482,7 @@ class P2PService extends ChangeNotifier {
       });
 
       _attachSessionListeners(isHostMode: false);
+      await _sendIdentityHandshake();
       await flushPendingMessages();
       notifyListeners();
       return true;
@@ -533,6 +535,7 @@ class P2PService extends ChangeNotifier {
         });
 
         _attachSessionListeners(isHostMode: false);
+      await _sendIdentityHandshake();
       await flushPendingMessages();
         notifyListeners();
         return true;
@@ -555,6 +558,14 @@ class P2PService extends ChangeNotifier {
       debugPrint('P2PService connectWithQrPayload error: $e');
       return false;
     }
+  }
+
+  Future<void> _sendIdentityHandshake() async {
+    await _sendRawPacket(jsonEncode({
+      'type': 'airlink_hello',
+      'name': IdentityManager.deviceName,
+      'id': IdentityManager.airLinkId,
+    }));
   }
 
   Future<void> _sendRawPacket(String payload) async {
@@ -623,6 +634,21 @@ class P2PService extends ChangeNotifier {
       final decoded = jsonDecode(rawText);
       if (decoded is Map<String, dynamic>) {
         final type = decoded['type'] as String? ?? '';
+        if (type == 'airlink_hello') {
+          final remoteName = (decoded['name'] as String? ?? '').trim();
+          final remoteId = (decoded['id'] as String? ?? '').trim();
+          if (remoteName.isNotEmpty) {
+            final label = remoteId.isNotEmpty ? '$remoteName ($remoteId)' : remoteName;
+            _connectedPeerName = label;
+            _statusMessage = 'Connected: $label';
+            if (remoteId.isNotEmpty) {
+              _knownPeers[remoteId] = remoteName;
+              unawaited(_persistChats());
+            }
+            notifyListeners();
+          }
+          return;
+        }
         final senderAirId = decoded['senderAirId'] as String? ?? '';
         if (senderAirId == IdentityManager.airLinkId) return;
 
