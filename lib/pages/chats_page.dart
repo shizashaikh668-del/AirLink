@@ -11,6 +11,12 @@ import '../services/offline/p2p_service.dart';
 import 'chat_detail_page.dart';
 
 class ChatsPage extends StatefulWidget {
+  static final ValueNotifier<int> resetSignal = ValueNotifier<int>(0);
+
+  static void resetToRoot() {
+    resetSignal.value++;
+  }
+
   const ChatsPage({super.key});
 
   @override
@@ -28,6 +34,7 @@ class _ChatsPageState extends State<ChatsPage> {
   void initState() {
     super.initState();
     _p2p.addListener(_onUpdate);
+    ChatsPage.resetSignal.addListener(_onResetRoot);
     _loadThreadPrefs();
   }
 
@@ -50,6 +57,13 @@ class _ChatsPageState extends State<ChatsPage> {
         'airlink_hidden_chats', _hiddenPeerIds.toList());
   }
 
+  void _onResetRoot() {
+    if (mounted) {
+      _searchController.clear();
+      setState(() => _searchQuery = '');
+    }
+  }
+
   void _onUpdate() {
     if (mounted) setState(() {});
   }
@@ -57,6 +71,7 @@ class _ChatsPageState extends State<ChatsPage> {
   @override
   void dispose() {
     _p2p.removeListener(_onUpdate);
+    ChatsPage.resetSignal.removeListener(_onResetRoot);
     _searchController.dispose();
     super.dispose();
   }
@@ -367,7 +382,7 @@ class _ChatsPageState extends State<ChatsPage> {
       (
         id: 'group',
         title: 'Offline Group',
-        subtitle: 'Create 2Ã¢â‚¬â€œ10 device group room chat',
+        subtitle: 'Create 2ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Å“10 device group room chat',
         icon: Icons.groups_rounded,
         color: const Color(0xFF22C55E),
       ),
@@ -526,7 +541,7 @@ class _ChatsPageState extends State<ChatsPage> {
         break;
       case 'group':
         _showEntityCreatorSheet(
-          title: 'Create Offline Group (2Ã¢â‚¬â€œ10)',
+          title: 'Create Offline Group (2ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Å“10)',
           subtitle: 'Create a shared group channel for nearby AirLink devices.',
           primaryLabel: 'Group Code (e.g. TEAM01)',
           secondaryLabel: 'Group Name (e.g. Study Group)',

@@ -13,6 +13,12 @@ import '../services/offline/p2p_service.dart';
 import '../services/offline/sonar_ping_service.dart';
 
 class ProfilePage extends StatefulWidget {
+  static final ValueNotifier<int> resetSignal = ValueNotifier<int>(0);
+
+  static void resetToRoot() {
+    resetSignal.value++;
+  }
+
   const ProfilePage({super.key});
 
   @override
@@ -22,7 +28,7 @@ class ProfilePage extends StatefulWidget {
 class _ProfilePageState extends State<ProfilePage> {
   final P2PService _p2p = P2PService.instance;
 
-  String _bioStatus = 'Offline P2P Ready • Instant Transfer';
+  String _bioStatus = 'Offline P2P Ready â€¢ Instant Transfer';
   String _roomPin = '';
   String _avatarImagePath = '';
   bool _autoAcceptTrusted = true;
@@ -48,7 +54,7 @@ class _ProfilePageState extends State<ProfilePage> {
     if (!mounted) return;
     setState(() {
       _bioStatus = prefs.getString('airlink_bio') ??
-          'Offline P2P Ready • Instant Transfer';
+          'Offline P2P Ready â€¢ Instant Transfer';
       _roomPin = prefs.getString('airlink_room_pin') ?? '';
       _avatarImagePath = prefs.getString('airlink_avatar_path') ?? '';
       _autoAcceptTrusted = prefs.getBool('airlink_auto_accept_trusted') ?? true;

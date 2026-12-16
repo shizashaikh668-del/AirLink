@@ -9,6 +9,12 @@ import '../models/transfer_record.dart';
 import '../services/offline/p2p_service.dart';
 
 class FilesPage extends StatefulWidget {
+  static final ValueNotifier<int> resetSignal = ValueNotifier<int>(0);
+
+  static void resetToRoot() {
+    resetSignal.value++;
+  }
+
   const FilesPage({super.key});
 
   @override
@@ -33,6 +39,13 @@ class _FilesPageState extends State<FilesPage> {
   void initState() {
     super.initState();
     _p2p.addListener(_onChanged);
+    FilesPage.resetSignal.addListener(_onResetRoot);
+  }
+
+  void _onResetRoot() {
+    if (mounted) {
+      setState(() => _selectedCategory = 'All');
+    }
   }
 
   void _onChanged() {
@@ -42,6 +55,7 @@ class _FilesPageState extends State<FilesPage> {
   @override
   void dispose() {
     _p2p.removeListener(_onChanged);
+    FilesPage.resetSignal.removeListener(_onResetRoot);
     super.dispose();
   }
 
@@ -438,7 +452,7 @@ class _FilesPageState extends State<FilesPage> {
                                     ),
                                     const SizedBox(height: 3),
                                     Text(
-                                      '${TransferRecord.formatBytes(rec.fileSizeBytes)} â€¢ ${rec.isSent ? "Sent to" : "From"} ${rec.peerName}',
+                                      '${TransferRecord.formatBytes(rec.fileSizeBytes)} Ã¢â‚¬Â¢ ${rec.isSent ? "Sent to" : "From"} ${rec.peerName}',
                                       maxLines: 1,
                                       overflow: TextOverflow.ellipsis,
                                       style: const TextStyle(

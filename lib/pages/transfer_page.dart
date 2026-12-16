@@ -15,6 +15,12 @@ class TransferPage extends StatefulWidget {
   static final ValueNotifier<String> requestedCategory =
       ValueNotifier<String>('Active Queue');
 
+  static final ValueNotifier<int> resetSignal = ValueNotifier<int>(0);
+
+  static void resetToRoot() {
+    resetSignal.value++;
+  }
+
   static void openCategory(String category) {
     requestedCategory.value = category;
   }
@@ -35,6 +41,16 @@ class _TransferPageState extends State<TransferPage> {
   void initState() {
     super.initState();
     _p2p.addListener(_onUpdate);
+    TransferPage.resetSignal.addListener(_onResetRoot);
+  }
+
+  void _onResetRoot() {
+    if (mounted) {
+      setState(() {
+        _sectionIndex = 0;
+        _historyFilter = 'All';
+      });
+    }
   }
 
   void _onUpdate() {
@@ -44,6 +60,7 @@ class _TransferPageState extends State<TransferPage> {
   @override
   void dispose() {
     _p2p.removeListener(_onUpdate);
+    TransferPage.resetSignal.removeListener(_onResetRoot);
     super.dispose();
   }
 
@@ -354,7 +371,7 @@ class _TransferPageState extends State<TransferPage> {
                           const SizedBox(height: 2),
                           Text(
                             runningTasks.isNotEmpty
-                                ? 'Speed: ${liveSpeedMBps > 0 ? "${liveSpeedMBps.toStringAsFixed(1)} MB/s" : "Syncing"} • ${(overallProgress * 100).toStringAsFixed(0)}%'
+                                ? 'Speed: ${liveSpeedMBps > 0 ? "${liveSpeedMBps.toStringAsFixed(1)} MB/s" : "Syncing"} â€¢ ${(overallProgress * 100).toStringAsFixed(0)}%'
                                 : 'Auto-Save: Download/AirLink',
                             style: const TextStyle(
                               fontSize: 11,
@@ -571,7 +588,7 @@ class _TransferPageState extends State<TransferPage> {
               ),
               SizedBox(height: 4),
               Text(
-                'Select photos, videos, music, or apps on Home — or tap + Add Files below to start.',
+                'Select photos, videos, music, or apps on Home â€” or tap + Add Files below to start.',
                 textAlign: TextAlign.center,
                 style: TextStyle(fontSize: 12, color: AppTheme.textMuted),
               ),
@@ -625,7 +642,7 @@ class _TransferPageState extends State<TransferPage> {
                         ),
                         const SizedBox(height: 2),
                         Text(
-                          '${task.isSent ? "Sending" : "Receiving"} • ${TransferRecord.formatBytes(task.totalBytes)}${task.speedMBps > 0 ? " • ${task.speedMBps.toStringAsFixed(1)} MB/s" : ""}',
+                          '${task.isSent ? "Sending" : "Receiving"} â€¢ ${TransferRecord.formatBytes(task.totalBytes)}${task.speedMBps > 0 ? " â€¢ ${task.speedMBps.toStringAsFixed(1)} MB/s" : ""}',
                           style: const TextStyle(
                             fontSize: 11,
                             color: AppTheme.textSecondary,
@@ -730,7 +747,7 @@ class _TransferPageState extends State<TransferPage> {
                           const SizedBox(width: 4),
                           Expanded(
                             child: Text(
-                              '${item.isSent ? "Sent" : "Received"} • ${TransferRecord.formatBytes(item.fileSizeBytes)} • ${item.peerName}',
+                              '${item.isSent ? "Sent" : "Received"} â€¢ ${TransferRecord.formatBytes(item.fileSizeBytes)} â€¢ ${item.peerName}',
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: const TextStyle(

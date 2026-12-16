@@ -16,31 +16,72 @@ class NavigationShell extends StatefulWidget {
 class _NavigationShellState extends State<NavigationShell> {
   int _currentIndex = 0;
 
-  void _setTab(int index) {
-    if (index == 0) {
-      HomePage.jumpToRadar();
+  final List<GlobalKey<NavigatorState>> _navKeys = List.generate(
+    5,
+    (_) => GlobalKey<NavigatorState>(),
+  );
+
+  void _resetTabRoot(int index) {
+    _navKeys[index].currentState?.popUntil((route) => route.isFirst);
+    switch (index) {
+      case 0:
+        HomePage.jumpToRadar();
+        break;
+      case 1:
+        TransferPage.resetToRoot();
+        break;
+      case 2:
+        FilesPage.resetToRoot();
+        break;
+      case 3:
+        ChatsPage.resetToRoot();
+        break;
+      case 4:
+        ProfilePage.resetToRoot();
+        break;
     }
+  }
+
+  void _setTab(int index) {
+    _resetTabRoot(index);
     setState(() {
       _currentIndex = index;
     });
   }
 
+  Widget _buildTabNavigator(int index, Widget rootPage) {
+    return Navigator(
+      key: _navKeys[index],
+      onGenerateRoute: (_) => MaterialPageRoute(
+        builder: (_) => rootPage,
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final pages = [
-      HomePage(onSwitchTab: _setTab),
-      const TransferPage(),
-      const FilesPage(),
-      const ChatsPage(),
-      const ProfilePage(),
+      _buildTabNavigator(0, HomePage(onSwitchTab: _setTab)),
+      _buildTabNavigator(1, const TransferPage()),
+      _buildTabNavigator(2, const FilesPage()),
+      _buildTabNavigator(3, const ChatsPage()),
+      _buildTabNavigator(4, const ProfilePage()),
     ];
 
     return PopScope(
-      canPop: _currentIndex == 0,
+      canPop: false,
       onPopInvokedWithResult: (didPop, _) {
-        if (!didPop && _currentIndex != 0) {
-          _setTab(0);
+        if (didPop) return;
+        final currentNav = _navKeys[_currentIndex].currentState;
+        if (currentNav != null && currentNav.canPop()) {
+          currentNav.pop();
+          return;
         }
+        if (_currentIndex != 0) {
+          _setTab(0);
+          return;
+        }
+        HomePage.jumpToRadar();
       },
       child: Scaffold(
         body: IndexedStack(
