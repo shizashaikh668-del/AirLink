@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/material.dart';
@@ -67,7 +68,7 @@ class _FilesPageState extends State<FilesPage> {
 
   List<AirLinkNote> _notes = [];
   String _searchQuery = '';
-  String _selectedFilter = 'All Notes'; // All Notes, Pinned, HTML / Code
+  String _selectedFilter = 'All Notes';
 
   @override
   void initState() {
@@ -116,7 +117,7 @@ class _FilesPageState extends State<FilesPage> {
     }
   }
 
-  Future<void> _saveNotes() async {
+  Future<void> _saveNotesList() async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(
       _notesPrefsKey,
@@ -124,241 +125,40 @@ class _FilesPageState extends State<FilesPage> {
     );
   }
 
-  bool _looksLikeHtml(String text) {
-    final lower = text.toLowerCase();
-    return lower.contains('<html') ||
-        lower.contains('<!doctype') ||
-        lower.contains('<div') ||
-        lower.contains('<script') ||
-        lower.contains('<style') ||
-        lower.contains('<body');
+  Future<void> _upsertNote(AirLinkNote note) async {
+    if (!mounted) return;
+    setState(() {
+      _notes.removeWhere((n) => n.id == note.id);
+      _notes.insert(0, note);
+    });
+    await _saveNotesList();
   }
 
-  Future<void> _openNoteEditor({AirLinkNote? existing}) async {
-    final titleCtrl = TextEditingController(text: existing?.title ?? '');
-    final contentCtrl = TextEditingController(text: existing?.content ?? '');
-    bool isPinned = existing?.isPinned ?? false;
-    bool isHtmlCode = existing?.isHtmlCode ?? false;
+  Future<void> _deleteNoteById(String id) async {
+    if (!mounted) return;
+    setState(() {
+      _notes.removeWhere((n) => n.id == id);
+    });
+    await _saveNotesList();
+  }
 
-    await showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: AppTheme.surfaceDark,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+  Future<void> _openFullScreenNote({AirLinkNote? existing}) async {
+    await Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => _FullScreenNoteEditorPage(
+          existingNote: existing,
+          onAutoSave: _upsertNote,
+          onDelete: _deleteNoteById,
+          onSendToPeer: _sendNoteToConnectedPeer,
+        ),
       ),
-      builder: (ctx) {
-        return StatefulBuilder(
-          builder: (ctx, setModalState) {
-            return Padding(
-              padding: EdgeInsets.fromLTRB(
-                18,
-                14,
-                18,
-                MediaQuery.of(ctx).viewInsets.bottom + 20,
-              ),
-              child: SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Center(
-                      child: Container(
-                        width: 40,
-                        height: 4,
-                        decoration: BoxDecoration(
-                          color: AppTheme.cardBorder,
-                          borderRadius: BorderRadius.circular(2),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 14),
-                    Row(
-                      children: [
-                        Text(
-                          existing == null ? 'New Offline Note' : 'Edit Note',
-                          style: const TextStyle(
-                            fontSize: 17,
-                            fontWeight: FontWeight.w800,
-                            color: Colors.white,
-                          ),
-                        ),
-                        const Spacer(),
-                        IconButton(
-                          tooltip: isPinned ? 'Unpin' : 'Pin to Top',
-                          onPressed: () =>
-                              setModalState(() => isPinned = !isPinned),
-                          icon: Icon(
-                            isPinned
-                                ? Icons.push_pin_rounded
-                                : Icons.push_pin_outlined,
-                            color: isPinned
-                                ? const Color(0xFFFBBF24)
-                                : AppTheme.textSecondary,
-                            size: 20,
-                          ),
-                        ),
-                        FilterChip(
-                          selected: isHtmlCode,
-                          label: const Text('HTML / Code'),
-                          labelStyle: TextStyle(
-                            fontSize: 11,
-                            fontWeight: FontWeight.w700,
-                            color: isHtmlCode
-                                ? Colors.white
-                                : AppTheme.textSecondary,
-                          ),
-                          backgroundColor: AppTheme.surfaceElevated,
-                          selectedColor: AppTheme.brandBlue,
-                          onSelected: (val) =>
-                              setModalState(() => isHtmlCode = val),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 10),
-                    TextField(
-                      controller: titleCtrl,
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontSize: 15,
-                        fontWeight: FontWeight.w700,
-                      ),
-                      decoration: InputDecoration(
-                        hintText: 'Note Title (e.g. Study Notes, Wi-Fi Info, HTML Page)',
-                        hintStyle: const TextStyle(
-                            color: AppTheme.textMuted, fontSize: 13),
-                        filled: true,
-                        fillColor: AppTheme.surfaceElevated,
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(14),
-                          borderSide: BorderSide.none,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 10),
-                    TextField(
-                      controller: contentCtrl,
-                      maxLines: 8,
-                      minLines: 5,
-                      onChanged: (val) {
-                        if (!isHtmlCode && _looksLikeHtml(val)) {
-                          setModalState(() => isHtmlCode = true);
-                        }
-                      },
-                      style: TextStyle(
-                        color: Colors.white,
-                        fontSize: 13.5,
-                        fontFamily: isHtmlCode ? 'monospace' : null,
-                      ),
-                      decoration: InputDecoration(
-                        hintText:
-                            'Write your offline note, checklist, or paste HTML/CSS/JS code here...',
-                        hintStyle: const TextStyle(
-                            color: AppTheme.textMuted, fontSize: 13),
-                        filled: true,
-                        fillColor: AppTheme.surfaceElevated,
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(14),
-                          borderSide: BorderSide.none,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 14),
-                    Row(
-                      children: [
-                        if (isHtmlCode || _looksLikeHtml(contentCtrl.text))
-                          Expanded(
-                            child: OutlinedButton.icon(
-                              onPressed: () async { final code = contentCtrl.text.trim();
-                                if (code.isEmpty) return;
-                                await _launchHtmlPreview(
-                                  titleCtrl.text.trim().isEmpty
-                                      ? 'HTML Live Preview'
-                                      : titleCtrl.text.trim(),
-                                  code,
-                                );
-                              },
-                              style: OutlinedButton.styleFrom(
-                                foregroundColor: const Color(0xFF38BDF8),
-                                side: const BorderSide(
-                                    color: Color(0xFF38BDF8)),
-                                padding:
-                                    const EdgeInsets.symmetric(vertical: 13),
-                                shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(14),
-                                ),
-                              ),
-                              icon: const Icon(Icons.play_arrow_rounded,
-                                  size: 18),
-                              label: const Text(
-                                'Run HTML',
-                                style: TextStyle(
-                                    fontSize: 13, fontWeight: FontWeight.w700),
-                              ),
-                            ),
-                          ),
-                        if (isHtmlCode || _looksLikeHtml(contentCtrl.text))
-                          const SizedBox(width: 10),
-                        Expanded(
-                          flex: 2,
-                          child: ElevatedButton.icon(
-                            onPressed: () async {
-                              final title = titleCtrl.text.trim().isEmpty
-                                  ? 'Quick Note'
-                                  : titleCtrl.text.trim();
-                              final body = contentCtrl.text.trim();
-                              if (body.isEmpty) return;
-
-                              final note = AirLinkNote(
-                                id: existing?.id ??
-                                    DateTime.now()
-                                        .millisecondsSinceEpoch
-                                        .toString(),
-                                title: title,
-                                content: body,
-                                isPinned: isPinned,
-                                isHtmlCode:
-                                    isHtmlCode || _looksLikeHtml(body),
-                                updatedAt: DateTime.now(),
-                              );
-
-                              setState(() {
-                                _notes.removeWhere((n) => n.id == note.id);
-                                _notes.insert(0, note);
-                              });
-                              await _saveNotes();
-                              if (ctx.mounted) Navigator.pop(ctx);
-                            },
-                            style: ElevatedButton.styleFrom(
-                              backgroundColor: AppTheme.brandBlue,
-                              foregroundColor: Colors.white,
-                              padding: const EdgeInsets.symmetric(vertical: 13),
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(14),
-                              ),
-                            ),
-                            icon: const Icon(Icons.save_rounded, size: 18),
-                            label: const Text(
-                              'Save Note Offline',
-                              style: TextStyle(
-                                  fontSize: 13.5, fontWeight: FontWeight.w700),
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-            );
-          },
-        );
-      },
     );
   }
 
   Future<void> _sendNoteToConnectedPeer(AirLinkNote note) async {
     if (!_p2p.isConnected) {
+      if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text(
@@ -379,7 +179,7 @@ class _FilesPageState extends State<FilesPage> {
           '::AIRLINK_FILE::${safeName.isEmpty ? 'note' : safeName}.html::${note.content}';
       await _p2p.sendChatMessage(payload);
     } else {
-      await _p2p.sendChatMessage('Ã°Å¸â€œÂ *${note.title}*\n${note.content}');
+      await _p2p.sendChatMessage('📝 *${note.title}*\n${note.content}');
     }
 
     if (!mounted) return;
@@ -395,8 +195,9 @@ class _FilesPageState extends State<FilesPage> {
   }
 
   Future<void> _launchHtmlPreview(String rawTitle, String htmlCode) async {
-    final safeName = (rawTitle.trim().isEmpty ? 'airlink_preview' : rawTitle.trim())
-        .replaceAll(RegExp(r'[^a-zA-Z0-9_\-]'), '_');
+    final safeName =
+        (rawTitle.trim().isEmpty ? 'airlink_preview' : rawTitle.trim())
+            .replaceAll(RegExp(r'[^a-zA-Z0-9_\-]'), '_');
     final fileName = '$safeName.html';
     final tempFile = File('${Directory.systemTemp.path}/$fileName');
     await tempFile.writeAsString(htmlCode);
@@ -411,10 +212,11 @@ class _FilesPageState extends State<FilesPage> {
       ),
     );
   }
+
   String _formatDate(DateTime dt) {
     final h = dt.hour.toString().padLeft(2, '0');
     final m = dt.minute.toString().padLeft(2, '0');
-    return '${dt.day}/${dt.month}/${dt.year} Ã¢â‚¬Â¢ $h:$m';
+    return '${dt.day}/${dt.month}/${dt.year} • $h:$m';
   }
 
   @override
@@ -446,28 +248,31 @@ class _FilesPageState extends State<FilesPage> {
         title: 'AirLink Notes',
         actions: [
           Padding(
-            padding: const EdgeInsets.only(right: 12),
+            padding: const EdgeInsets.only(right: 10),
             child: IconButton(
               tooltip: 'Create New Note',
-              onPressed: () => _openNoteEditor(),
-              icon: const Icon(Icons.add_circle_rounded,
-                  color: Color(0xFF38BDF8), size: 26),
+              onPressed: () => _openFullScreenNote(),
+              icon: const Icon(
+                Icons.add_circle_rounded,
+                color: Color(0xFF38BDF8),
+                size: 27,
+              ),
             ),
           ),
         ],
       ),
       floatingActionButton: FloatingActionButton.extended(
-        onPressed: () => _openNoteEditor(),
+        onPressed: () => _openFullScreenNote(),
         backgroundColor: AppTheme.brandBlue,
         foregroundColor: Colors.white,
-        icon: const Icon(Icons.edit_note_rounded, size: 22),
+        icon: const Icon(Icons.add_rounded, size: 22),
         label: const Text(
           'New Note',
           style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
         ),
       ),
       body: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 8, 16, 90),
+        padding: const EdgeInsets.fromLTRB(16, 8, 16, 92),
         children: [
           // Search Bar
           Container(
@@ -485,7 +290,7 @@ class _FilesPageState extends State<FilesPage> {
                     onChanged: (val) => setState(() => _searchQuery = val),
                     style: const TextStyle(fontSize: 13, color: Colors.white),
                     decoration: const InputDecoration(
-                      hintText: 'Search offline notes, code snippets...',
+                      hintText: 'Search notes by title or content...',
                       hintStyle:
                           TextStyle(fontSize: 12.5, color: AppTheme.textMuted),
                       border: InputBorder.none,
@@ -507,7 +312,7 @@ class _FilesPageState extends State<FilesPage> {
           ),
           const SizedBox(height: 12),
 
-          // Filter Pills
+          // Filter Chips
           Row(
             children: ['All Notes', 'Pinned', 'HTML / Code'].map((tab) {
               final active = _selectedFilter == tab;
@@ -530,28 +335,28 @@ class _FilesPageState extends State<FilesPage> {
           ),
           const SizedBox(height: 12),
 
-          // Notes List or Clean Empty State
+          // Notes Cards List
           if (filtered.isEmpty)
             Container(
-              padding: const EdgeInsets.symmetric(vertical: 38, horizontal: 20),
+              padding: const EdgeInsets.symmetric(vertical: 40, horizontal: 20),
               decoration: AppTheme.cardDecoration(radius: 18),
               child: Column(
                 children: [
                   Container(
-                    width: 54,
-                    height: 54,
+                    width: 56,
+                    height: 56,
                     decoration: BoxDecoration(
                       shape: BoxShape.circle,
                       color: const Color(0x1F0D6EFD),
                       border: Border.all(
                           color: AppTheme.brandBlue.withValues(alpha: 0.4)),
                     ),
-                    child: const Icon(Icons.note_alt_rounded,
+                    child: const Icon(Icons.description_rounded,
                         color: Color(0xFF38BDF8), size: 28),
                   ),
                   const SizedBox(height: 12),
                   const Text(
-                    'No Offline Notes Yet',
+                    'No Notes Yet',
                     style: TextStyle(
                       fontSize: 15,
                       fontWeight: FontWeight.w700,
@@ -560,7 +365,7 @@ class _FilesPageState extends State<FilesPage> {
                   ),
                   const SizedBox(height: 4),
                   const Text(
-                    'Save personal notes, study points, or HTML/CSS/JS code offline and share anytime with friends.',
+                    'Tap + New Note to open the full-screen auto-save editor for notes, lists, or HTML/CSS/JS code.',
                     textAlign: TextAlign.center,
                     style: TextStyle(
                       fontSize: 12,
@@ -569,7 +374,7 @@ class _FilesPageState extends State<FilesPage> {
                   ),
                   const SizedBox(height: 14),
                   ElevatedButton.icon(
-                    onPressed: () => _openNoteEditor(),
+                    onPressed: () => _openFullScreenNote(),
                     style: ElevatedButton.styleFrom(
                       backgroundColor: AppTheme.brandBlue,
                       foregroundColor: Colors.white,
@@ -579,7 +384,7 @@ class _FilesPageState extends State<FilesPage> {
                     ),
                     icon: const Icon(Icons.add_rounded, size: 18),
                     label: const Text(
-                      'Create First Note',
+                      'Write New Note',
                       style:
                           TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700),
                     ),
@@ -591,7 +396,6 @@ class _FilesPageState extends State<FilesPage> {
             ...filtered.map((note) {
               return Container(
                 margin: const EdgeInsets.only(bottom: 10),
-                padding: const EdgeInsets.all(14),
                 decoration: BoxDecoration(
                   color: AppTheme.surfaceDark,
                   borderRadius: BorderRadius.circular(16),
@@ -602,131 +406,139 @@ class _FilesPageState extends State<FilesPage> {
                   ),
                 ),
                 child: InkWell(
-                  onTap: () => _openNoteEditor(existing: note),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          if (note.isPinned)
-                            const Padding(
-                              padding: EdgeInsets.only(right: 6),
-                              child: Icon(Icons.push_pin_rounded,
-                                  size: 14, color: Color(0xFFFBBF24)),
-                            ),
-                          Expanded(
-                            child: Text(
-                              note.title,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                fontSize: 14,
-                                fontWeight: FontWeight.w700,
-                                color: AppTheme.textPrimary,
+                  borderRadius: BorderRadius.circular(16),
+                  onTap: () => _openFullScreenNote(existing: note),
+                  child: Padding(
+                    padding: const EdgeInsets.all(14),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            if (note.isPinned)
+                              const Padding(
+                                padding: EdgeInsets.only(right: 6),
+                                child: Icon(Icons.push_pin_rounded,
+                                    size: 14, color: Color(0xFFFBBF24)),
                               ),
-                            ),
-                          ),
-                          if (note.isHtmlCode)
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                  horizontal: 7, vertical: 2),
-                              decoration: BoxDecoration(
-                                color: const Color(0x1F38BDF8),
-                                borderRadius: BorderRadius.circular(8),
-                              ),
-                              child: const Text(
-                                'HTML',
-                                style: TextStyle(
-                                  fontSize: 10,
+                            Expanded(
+                              child: Text(
+                                note.title,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  fontSize: 15,
                                   fontWeight: FontWeight.w800,
-                                  color: Color(0xFF38BDF8),
+                                  color: Colors.white,
                                 ),
                               ),
                             ),
-                        ],
-                      ),
-                      const SizedBox(height: 6),
-                      Text(
-                        note.content,
-                        maxLines: 3,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 12.5,
-                          color: AppTheme.textSecondary,
-                          fontFamily: note.isHtmlCode ? 'monospace' : null,
-                        ),
-                      ),
-                      const SizedBox(height: 10),
-                      Row(
-                        children: [
-                          Text(
-                            _formatDate(note.updatedAt),
-                            style: const TextStyle(
-                              fontSize: 10.5,
-                              color: AppTheme.textMuted,
-                            ),
-                          ),
-                          const Spacer(),
-                          if (note.isHtmlCode)
-                            IconButton(
-                              tooltip: 'Run Live HTML',
-                              constraints: const BoxConstraints(),
-                              padding: const EdgeInsets.symmetric(horizontal: 6),
-                              onPressed: () {
-                                _launchHtmlPreview(note.title, note.content);
-                              },
-                              icon: const Icon(Icons.play_circle_fill_rounded,
-                                  size: 20, color: Color(0xFF38BDF8)),
-                            ),
-                          IconButton(
-                            tooltip: 'Copy Note',
-                            constraints: const BoxConstraints(),
-                            padding: const EdgeInsets.symmetric(horizontal: 6),
-                            onPressed: () {
-                              Clipboard.setData(
-                                  ClipboardData(text: note.content));
-                              ScaffoldMessenger.of(context).showSnackBar(
-                                const SnackBar(
-                                  content: Text('Note copied to clipboard',
-                                      style: TextStyle(color: Colors.white)),
-                                  backgroundColor: Color(0xFF1E293B),
-                                  duration: Duration(seconds: 1),
+                            if (note.isHtmlCode)
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 7, vertical: 2),
+                                decoration: BoxDecoration(
+                                  color: const Color(0x1F38BDF8),
+                                  borderRadius: BorderRadius.circular(8),
                                 ),
-                              );
-                            },
-                            icon: const Icon(Icons.copy_rounded,
-                                size: 17, color: AppTheme.textSecondary),
+                                child: const Text(
+                                  'HTML',
+                                  style: TextStyle(
+                                    fontSize: 10,
+                                    fontWeight: FontWeight.w800,
+                                    color: Color(0xFF38BDF8),
+                                  ),
+                                ),
+                              ),
+                            const SizedBox(width: 4),
+                            const Icon(Icons.open_in_full_rounded,
+                                size: 15, color: AppTheme.textMuted),
+                          ],
+                        ),
+                        const SizedBox(height: 6),
+                        Text(
+                          note.content.isEmpty
+                              ? 'Tap to write content...'
+                              : note.content,
+                          maxLines: 3,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 12.5,
+                            color: AppTheme.textSecondary,
+                            fontFamily: note.isHtmlCode ? 'monospace' : null,
                           ),
-                          IconButton(
-                            tooltip: 'Send Offline to Peer',
-                            constraints: const BoxConstraints(),
-                            padding: const EdgeInsets.symmetric(horizontal: 6),
-                            onPressed: () => _sendNoteToConnectedPeer(note),
-                            icon: const Icon(Icons.send_rounded,
-                                size: 17, color: AppTheme.statusGreen),
-                          ),
-                          IconButton(
-                            tooltip: 'Delete Note',
-                            constraints: const BoxConstraints(),
-                            padding: const EdgeInsets.only(left: 6),
-                            onPressed: () async {
-                              setState(() {
-                                _notes.removeWhere((n) => n.id == note.id);
-                              });
-                              await _saveNotes();
-                            },
-                            icon: const Icon(Icons.delete_outline_rounded,
-                                size: 18, color: Color(0xFFF87171)),
-                          ),
-                        ],
-                      ),
-                    ],
+                        ),
+                        const SizedBox(height: 10),
+                        Row(
+                          children: [
+                            Text(
+                              _formatDate(note.updatedAt),
+                              style: const TextStyle(
+                                fontSize: 10.5,
+                                color: AppTheme.textMuted,
+                              ),
+                            ),
+                            const Spacer(),
+                            if (note.isHtmlCode)
+                              IconButton(
+                                tooltip: 'Run Live HTML',
+                                constraints: const BoxConstraints(),
+                                padding:
+                                    const EdgeInsets.symmetric(horizontal: 6),
+                                onPressed: () => _launchHtmlPreview(
+                                    note.title, note.content),
+                                icon: const Icon(
+                                    Icons.play_circle_fill_rounded,
+                                    size: 20,
+                                    color: Color(0xFF38BDF8)),
+                              ),
+                            IconButton(
+                              tooltip: 'Copy Note',
+                              constraints: const BoxConstraints(),
+                              padding:
+                                  const EdgeInsets.symmetric(horizontal: 6),
+                              onPressed: () {
+                                Clipboard.setData(
+                                    ClipboardData(text: note.content));
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  const SnackBar(
+                                    content: Text('Note copied',
+                                        style: TextStyle(color: Colors.white)),
+                                    backgroundColor: Color(0xFF1E293B),
+                                    duration: Duration(seconds: 1),
+                                  ),
+                                );
+                              },
+                              icon: const Icon(Icons.copy_rounded,
+                                  size: 17, color: AppTheme.textSecondary),
+                            ),
+                            IconButton(
+                              tooltip: 'Send Offline to Peer',
+                              constraints: const BoxConstraints(),
+                              padding:
+                                  const EdgeInsets.symmetric(horizontal: 6),
+                              onPressed: () => _sendNoteToConnectedPeer(note),
+                              icon: const Icon(Icons.send_rounded,
+                                  size: 17, color: AppTheme.statusGreen),
+                            ),
+                            IconButton(
+                              tooltip: 'Delete Note',
+                              constraints: const BoxConstraints(),
+                              padding: const EdgeInsets.only(left: 6),
+                              onPressed: () => _deleteNoteById(note.id),
+                              icon: const Icon(Icons.delete_outline_rounded,
+                                  size: 18, color: Color(0xFFF87171)),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
                   ),
                 ),
               );
             }),
 
-          // Received HTML/Code Snippets Section (if any were shared via Chat)
+          // Shared HTML / Code Projects Section
           if (receivedHtmlFiles.isNotEmpty) ...[
             const SizedBox(height: 16),
             const Text(
@@ -793,4 +605,274 @@ class _FilesPageState extends State<FilesPage> {
       ),
     );
   }
+}
+
+class _FullScreenNoteEditorPage extends StatefulWidget {
+  final AirLinkNote? existingNote;
+  final Future<void> Function(AirLinkNote note) onAutoSave;
+  final Future<void> Function(String id) onDelete;
+  final Future<void> Function(AirLinkNote note) onSendToPeer;
+
+  const _FullScreenNoteEditorPage({
+    this.existingNote,
+    required this.onAutoSave,
+    required this.onDelete,
+    required this.onSendToPeer,
+  });
+
+  @override
+  State<_FullScreenNoteEditorPage> createState() =>
+      _FullScreenNoteEditorPageState();
+}
+
+class _FullScreenNoteEditorPageState extends State<_FullScreenNoteEditorPage> {
+  late final String _noteId;
+  late final TextEditingController _titleCtrl;
+  late final TextEditingController _contentCtrl;
+  late bool _isPinned;
+  late bool _isHtmlCode;
+  Timer? _debounce;
+  String _saveStatus = 'Auto-save ready';
+
+  @override
+  void initState() {
+    super.initState();
+    _noteId = widget.existingNote?.id ??
+        DateTime.now().millisecondsSinceEpoch.toString();
+    _titleCtrl =
+        TextEditingController(text: widget.existingNote?.title ?? '');
+    _contentCtrl =
+        TextEditingController(text: widget.existingNote?.content ?? '');
+    _isPinned = widget.existingNote?.isPinned ?? false;
+    _isHtmlCode = widget.existingNote?.isHtmlCode ?? false;
+  }
+
+  @override
+  void dispose() {
+    _debounce?.cancel();
+    _titleCtrl.dispose();
+    _contentCtrl.dispose();
+    super.dispose();
+  }
+
+  bool _looksLikeHtml(String text) {
+    final lower = text.toLowerCase();
+    return lower.contains('<html') ||
+        lower.contains('<!doctype') ||
+        lower.contains('<div') ||
+        lower.contains('<script') ||
+        lower.contains('<style') ||
+        lower.contains('<body');
+  }
+
+  AirLinkNote _buildCurrentNote() {
+    final rawTitle = _titleCtrl.text.trim();
+    final body = _contentCtrl.text;
+    final resolvedTitle = rawTitle.isNotEmpty
+        ? rawTitle
+        : (body.trim().isNotEmpty
+            ? body.trim().split('\n').first.take(36)
+            : 'Untitled Note');
+    return AirLinkNote(
+      id: _noteId,
+      title: resolvedTitle,
+      content: body,
+      isPinned: _isPinned,
+      isHtmlCode: _isHtmlCode || _looksLikeHtml(body),
+      updatedAt: DateTime.now(),
+    );
+  }
+
+  void _scheduleAutoSave() {
+    if (_titleCtrl.text.trim().isEmpty && _contentCtrl.text.trim().isEmpty) {
+      return;
+    }
+    if (!_isHtmlCode && _looksLikeHtml(_contentCtrl.text)) {
+      _isHtmlCode = true;
+    }
+    setState(() => _saveStatus = 'Saving...');
+    _debounce?.cancel();
+    _debounce = Timer(const Duration(milliseconds: 350), () async {
+      await _commitSaveNow();
+    });
+  }
+
+  Future<void> _commitSaveNow() async {
+    if (_titleCtrl.text.trim().isEmpty && _contentCtrl.text.trim().isEmpty) {
+      return;
+    }
+    final note = _buildCurrentNote();
+    await widget.onAutoSave(note);
+    if (mounted) {
+      setState(() => _saveStatus = 'Saved automatically ✓');
+    }
+  }
+
+  Future<void> _runLiveHtml() async {
+    await _commitSaveNow();
+    final note = _buildCurrentNote();
+    if (note.content.trim().isEmpty) return;
+    final safeName = note.title.replaceAll(RegExp(r'[^a-zA-Z0-9_\-]'), '_');
+    final fileName = '${safeName.isEmpty ? 'note' : safeName}.html';
+    final tempFile = File('${Directory.systemTemp.path}/$fileName');
+    await tempFile.writeAsString(note.content);
+    if (!mounted) return;
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => LiveHtmlPreviewPage(
+          filePath: tempFile.path,
+          fileName: fileName,
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return PopScope(
+      canPop: true,
+      onPopInvokedWithResult: (didPop, _) {
+        _debounce?.cancel();
+        if (_titleCtrl.text.trim().isNotEmpty ||
+            _contentCtrl.text.trim().isNotEmpty) {
+          unawaited(widget.onAutoSave(_buildCurrentNote()));
+        }
+      },
+      child: Scaffold(
+        backgroundColor: AppTheme.bgBlack,
+        appBar: AppBar(
+          backgroundColor: AppTheme.bgBlack,
+          leading: IconButton(
+            icon: const Icon(Icons.arrow_back_rounded, color: Colors.white),
+            onPressed: () async {
+              _debounce?.cancel();
+              await _commitSaveNow();
+              if (context.mounted) Navigator.pop(context);
+            },
+          ),
+          title: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'AirLink Note',
+                style: TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.w800,
+                  color: Colors.white,
+                ),
+              ),
+              Text(
+                _saveStatus,
+                style: const TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w600,
+                  color: AppTheme.statusGreen,
+                ),
+              ),
+            ],
+          ),
+          actions: [
+            if (_isHtmlCode || _looksLikeHtml(_contentCtrl.text))
+              IconButton(
+                tooltip: 'Run Live HTML',
+                onPressed: _runLiveHtml,
+                icon: const Icon(Icons.play_circle_fill_rounded,
+                    color: Color(0xFF38BDF8), size: 24),
+              ),
+            IconButton(
+              tooltip: _isPinned ? 'Unpin' : 'Pin Note',
+              onPressed: () async {
+                setState(() => _isPinned = !_isPinned);
+                await _commitSaveNow();
+              },
+              icon: Icon(
+                _isPinned ? Icons.push_pin_rounded : Icons.push_pin_outlined,
+                color: _isPinned
+                    ? const Color(0xFFFBBF24)
+                    : AppTheme.textSecondary,
+                size: 21,
+              ),
+            ),
+            IconButton(
+              tooltip: 'Send Offline to Peer',
+              onPressed: () async {
+                await _commitSaveNow();
+                await widget.onSendToPeer(_buildCurrentNote());
+              },
+              icon: const Icon(Icons.send_rounded,
+                  color: AppTheme.statusGreen, size: 20),
+            ),
+            if (widget.existingNote != null)
+              IconButton(
+                tooltip: 'Delete Note',
+                onPressed: () async {
+                  await widget.onDelete(_noteId);
+                  if (context.mounted) Navigator.pop(context);
+                },
+                icon: const Icon(Icons.delete_outline_rounded,
+                    color: Color(0xFFF87171), size: 21),
+              ),
+          ],
+        ),
+        body: Padding(
+          padding: const EdgeInsets.fromLTRB(18, 8, 18, 18),
+          child: Column(
+            children: [
+              // Title Input
+              TextField(
+                controller: _titleCtrl,
+                onChanged: (_) => _scheduleAutoSave(),
+                style: const TextStyle(
+                  fontSize: 21,
+                  fontWeight: FontWeight.w800,
+                  color: Colors.white,
+                ),
+                decoration: const InputDecoration(
+                  hintText: 'Note Title...',
+                  hintStyle: TextStyle(
+                    fontSize: 21,
+                    fontWeight: FontWeight.w700,
+                    color: AppTheme.textMuted,
+                  ),
+                  border: InputBorder.none,
+                ),
+              ),
+              const Divider(color: AppTheme.cardBorder, height: 14),
+
+              // Full-Screen Body / Code Editor
+              Expanded(
+                child: TextField(
+                  controller: _contentCtrl,
+                  onChanged: (_) => _scheduleAutoSave(),
+                  maxLines: null,
+                  expands: true,
+                  textAlignVertical: TextAlignVertical.top,
+                  style: TextStyle(
+                    fontSize: 15,
+                    height: 1.5,
+                    color: AppTheme.textPrimary,
+                    fontFamily: _isHtmlCode ? 'monospace' : null,
+                  ),
+                  decoration: const InputDecoration(
+                    hintText:
+                        'Start writing your note, study points, or HTML/CSS/JS code...\nEverything saves automatically.',
+                    hintStyle: TextStyle(
+                      fontSize: 14,
+                      color: AppTheme.textMuted,
+                    ),
+                    border: InputBorder.none,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+extension _StringTakeExt on String {
+  String take(int count) => length <= count ? this : substring(0, count);
 }

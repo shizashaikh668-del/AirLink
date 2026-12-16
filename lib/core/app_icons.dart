@@ -35,32 +35,23 @@ class AppIcons {
   static const String apps = 'assets/icons/categories/apps.svg';
   static const String docs = 'assets/icons/categories/docs.svg';
 
-  /// Brand Logo Widget Helper (Glowing Cyber Radar Emblem)
-  static Widget brandLogo({double size = 32, double borderRadius = 10}) {
-    return Container(
-      width: size,
-      height: size,
-      decoration: BoxDecoration(
-        gradient: const LinearGradient(
-          colors: [Color(0xFF0D6EFD), Color(0xFF06B6D4)],
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-        ),
-        borderRadius: BorderRadius.circular(borderRadius),
-        boxShadow: [
-          BoxShadow(
-            color: const Color(0xFF38BDF8).withValues(alpha: 0.35),
-            blurRadius: 8,
-            offset: const Offset(0, 2),
-          ),
-        ],
-      ),
-      child: Center(
-        child: Icon(
-          Icons.radar_rounded,
-          size: size * 0.64,
-          color: Colors.white,
-        ),
+  /// Brand Logo Widget Helper (Uses real assets/icons/actions/airlink_logo.png & SVG)
+  static Widget brandLogo({double size = 32, double borderRadius = 9}) {
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(borderRadius),
+      child: Image.asset(
+        brandLogoPath,
+        width: size,
+        height: size,
+        fit: BoxFit.cover,
+        errorBuilder: (context, error, stackTrace) {
+          return SvgPicture.asset(
+            airlinkLogo,
+            width: size,
+            height: size,
+            fit: BoxFit.contain,
+          );
+        },
       ),
     );
   }
