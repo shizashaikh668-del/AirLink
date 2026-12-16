@@ -265,9 +265,10 @@ class _ChatsPageState extends State<ChatsPage> {
                     color: Colors.white,
                   ),
                 ),
-                onTap: () {
-                  _p2p.clearPeerChat(peerId);
-                  Navigator.pop(ctx);
+                onTap: () async {
+                  await _p2p.removeChatPeer(peerId);
+                  if (ctx.mounted) Navigator.pop(ctx);
+                  if (!mounted) return;
                   ScaffoldMessenger.of(context).showSnackBar(
                     const SnackBar(
                       content: Text(
@@ -298,7 +299,7 @@ class _ChatsPageState extends State<ChatsPage> {
                   ),
                 ),
                 onTap: () async {
-                  _p2p.clearPeerChat(peerId);
+                  await _p2p.removeChatPeer(peerId);
                   setState(() {
                     _pinnedPeerIds.remove(peerId);
                     _hiddenPeerIds.add(peerId);
@@ -366,7 +367,7 @@ class _ChatsPageState extends State<ChatsPage> {
       (
         id: 'group',
         title: 'Offline Group',
-        subtitle: 'Create 2–10 device group room chat',
+        subtitle: 'Create 2Ã¢â‚¬â€œ10 device group room chat',
         icon: Icons.groups_rounded,
         color: const Color(0xFF22C55E),
       ),
@@ -525,7 +526,7 @@ class _ChatsPageState extends State<ChatsPage> {
         break;
       case 'group':
         _showEntityCreatorSheet(
-          title: 'Create Offline Group (2–10)',
+          title: 'Create Offline Group (2Ã¢â‚¬â€œ10)',
           subtitle: 'Create a shared group channel for nearby AirLink devices.',
           primaryLabel: 'Group Code (e.g. TEAM01)',
           secondaryLabel: 'Group Name (e.g. Study Group)',

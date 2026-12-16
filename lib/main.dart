@@ -5,10 +5,12 @@ import 'core/app_constants.dart';
 import 'core/app_theme.dart';
 import 'core/identity_manager.dart';
 import 'routes/app_routes.dart';
+import 'services/offline/p2p_service.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await IdentityManager.init();
+  await P2PService.instance.loadLocalStorage();
   runApp(const AirLinkApp());
 }
 

@@ -40,6 +40,7 @@ class P2PService extends ChangeNotifier {
 
   static const String _historyPrefsKey = 'airlink_transfer_history_v1';
   static const String _chatPrefsKey = 'airlink_chat_history_v1';
+  static const String _peersPrefsKey = 'airlink_known_peers_v1';
   static const int _sampleRate = 16000;
 
   FlutterP2pHost? _host;
@@ -129,6 +130,14 @@ class P2PService extends ChangeNotifier {
         ..clear()
         ..addAll(TransferRecord.decodeList(rawFiles));
 
+      final rawPeers = prefs.getString(_peersPrefsKey) ?? '';
+      if (rawPeers.isNotEmpty) {
+        final decodedPeers = jsonDecode(rawPeers) as Map<String, dynamic>;
+        _knownPeers
+          ..clear()
+          ..addAll(decodedPeers.map((k, v) => MapEntry(k, v.toString())));
+      }
+
       final rawChats = prefs.getString(_chatPrefsKey) ?? '';
       _chatMessages
         ..clear()
@@ -165,6 +174,10 @@ class P2PService extends ChangeNotifier {
       await prefs.setString(
         _chatPrefsKey,
         ChatMessage.encodeList(_chatMessages),
+      );
+      await prefs.setString(
+        _peersPrefsKey,
+        jsonEncode(_knownPeers),
       );
     } catch (e) {
       debugPrint('P2PService persistChats error: $e');
@@ -866,6 +879,17 @@ class P2PService extends ChangeNotifier {
         : (_knownPeers[cleanId] ?? cleanId);
     _knownPeers[cleanId] = cleanName;
     notifyListeners();
+    unawaited(_persistChats());
+  }
+
+  Future<void> removeChatPeer(String peerId) async {
+    final cleanId = peerId.trim();
+    _knownPeers.remove(cleanId);
+    _chatMessages.removeWhere(
+      (m) => m.threadId.toLowerCase() == cleanId.toLowerCase(),
+    );
+    notifyListeners();
+    await _persistChats();
   }
 
   Future<void> clearPeerChat(String peerId) async {

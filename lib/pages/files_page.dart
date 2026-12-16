@@ -438,7 +438,7 @@ class _FilesPageState extends State<FilesPage> {
                                     ),
                                     const SizedBox(height: 3),
                                     Text(
-                                      '${TransferRecord.formatBytes(rec.fileSizeBytes)} • ${rec.isSent ? "Sent to" : "From"} ${rec.peerName}',
+                                      '${TransferRecord.formatBytes(rec.fileSizeBytes)} â€¢ ${rec.isSent ? "Sent to" : "From"} ${rec.peerName}',
                                       maxLines: 1,
                                       overflow: TextOverflow.ellipsis,
                                       style: const TextStyle(
