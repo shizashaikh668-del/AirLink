@@ -1,5 +1,7 @@
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import '../components/airlink_top_bar.dart';
 import '../components/qr_connect_sheet.dart';
 import '../core/app_icons.dart';
@@ -19,11 +21,33 @@ class _ChatsPageState extends State<ChatsPage> {
   final P2PService _p2p = P2PService.instance;
   final TextEditingController _searchController = TextEditingController();
   String _searchQuery = '';
+  Set<String> _pinnedPeerIds = {};
+  Set<String> _hiddenPeerIds = {};
 
   @override
   void initState() {
     super.initState();
     _p2p.addListener(_onUpdate);
+    _loadThreadPrefs();
+  }
+
+  Future<void> _loadThreadPrefs() async {
+    final prefs = await SharedPreferences.getInstance();
+    if (!mounted) return;
+    setState(() {
+      _pinnedPeerIds =
+          (prefs.getStringList('airlink_pinned_chats') ?? []).toSet();
+      _hiddenPeerIds =
+          (prefs.getStringList('airlink_hidden_chats') ?? []).toSet();
+    });
+  }
+
+  Future<void> _saveThreadPrefs() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setStringList(
+        'airlink_pinned_chats', _pinnedPeerIds.toList());
+    await prefs.setStringList(
+        'airlink_hidden_chats', _hiddenPeerIds.toList());
   }
 
   void _onUpdate() {
@@ -62,10 +86,269 @@ class _ChatsPageState extends State<ChatsPage> {
   }
 
   void _openChatThread(String peerId, String peerName) {
+    if (_hiddenPeerIds.contains(peerId)) {
+      _hiddenPeerIds.remove(peerId);
+      _saveThreadPrefs();
+    }
     Navigator.push(
       context,
       MaterialPageRoute(
         builder: (_) => ChatDetailPage(peerId: peerId, peerName: peerName),
+      ),
+    );
+  }
+
+  /// Long-Press (2-3s Hold) Pop-Up Menu on any Chat / Group / Project item
+  void _showThreadLongPressPopup(dynamic thread) {
+    HapticFeedback.mediumImpact();
+    final String peerId = thread.peerId as String;
+    final String peerName = thread.peerName as String;
+    final bool isPinned = _pinnedPeerIds.contains(peerId);
+
+    showDialog(
+      context: context,
+      barrierColor: Colors.black.withValues(alpha: 0.68),
+      builder: (ctx) => Dialog(
+        backgroundColor: AppTheme.surfaceDark,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(22),
+          side: const BorderSide(color: AppTheme.cardBorder, width: 1.2),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(18, 18, 18, 12),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              // Header with Peer Avatar, Name & ID
+              Row(
+                children: [
+                  CircleAvatar(
+                    radius: 22,
+                    backgroundColor: const Color(0x260D6EFD),
+                    child: Text(
+                      _initialsFor(peerName),
+                      style: const TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w800,
+                        color: Color(0xFF60A5FA),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          peerName,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 15.5,
+                            fontWeight: FontWeight.w800,
+                            color: Colors.white,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          'ID: $peerId',
+                          style: const TextStyle(
+                            fontSize: 11.5,
+                            color: AppTheme.textSecondary,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 14),
+              const Divider(height: 1, color: AppTheme.cardBorder),
+              const SizedBox(height: 6),
+
+              // 1. Pin / Unpin Chat
+              ListTile(
+                dense: true,
+                leading: Icon(
+                  isPinned ? Icons.push_pin_outlined : Icons.push_pin_rounded,
+                  color: const Color(0xFF38BDF8),
+                  size: 20,
+                ),
+                title: Text(
+                  isPinned ? 'Unpin from Top' : 'Pin to Top',
+                  style: const TextStyle(
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w600,
+                    color: Colors.white,
+                  ),
+                ),
+                onTap: () async {
+                  setState(() {
+                    if (isPinned) {
+                      _pinnedPeerIds.remove(peerId);
+                    } else {
+                      _pinnedPeerIds.add(peerId);
+                    }
+                  });
+                  await _saveThreadPrefs();
+                  if (ctx.mounted) Navigator.pop(ctx);
+                },
+              ),
+
+              // 2. Copy AirLink ID
+              ListTile(
+                dense: true,
+                leading: const Icon(
+                  Icons.copy_rounded,
+                  color: Color(0xFF60A5FA),
+                  size: 20,
+                ),
+                title: const Text(
+                  'Copy AirLink ID',
+                  style: TextStyle(
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w600,
+                    color: Colors.white,
+                  ),
+                ),
+                onTap: () {
+                  Clipboard.setData(ClipboardData(text: peerId));
+                  Navigator.pop(ctx);
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                      content: Text(
+                        'Copied ID: $peerId',
+                        style: const TextStyle(color: Colors.white),
+                      ),
+                      backgroundColor: const Color(0xFF1E293B),
+                      duration: const Duration(seconds: 2),
+                    ),
+                  );
+                },
+              ),
+
+              // 3. Rename Display Name
+              ListTile(
+                dense: true,
+                leading: const Icon(
+                  Icons.edit_rounded,
+                  color: AppTheme.statusGreen,
+                  size: 20,
+                ),
+                title: const Text(
+                  'Rename Name',
+                  style: TextStyle(
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w600,
+                    color: Colors.white,
+                  ),
+                ),
+                onTap: () {
+                  Navigator.pop(ctx);
+                  _showRenameDialog(peerId, peerName);
+                },
+              ),
+
+              // 4. Clear Chat History
+              ListTile(
+                dense: true,
+                leading: const Icon(
+                  Icons.cleaning_services_rounded,
+                  color: Color(0xFFFBBF24),
+                  size: 20,
+                ),
+                title: const Text(
+                  'Clear Messages',
+                  style: TextStyle(
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w600,
+                    color: Colors.white,
+                  ),
+                ),
+                onTap: () {
+                  _p2p.clearPeerChat(peerId);
+                  Navigator.pop(ctx);
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(
+                      content: Text(
+                        'Chat messages cleared',
+                        style: TextStyle(color: Colors.white),
+                      ),
+                      backgroundColor: Color(0xFF1E293B),
+                      duration: Duration(seconds: 2),
+                    ),
+                  );
+                },
+              ),
+
+              // 5. Delete Thread
+              ListTile(
+                dense: true,
+                leading: const Icon(
+                  Icons.delete_outline_rounded,
+                  color: Color(0xFFF87171),
+                  size: 20,
+                ),
+                title: const Text(
+                  'Delete Chat',
+                  style: TextStyle(
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w700,
+                    color: Color(0xFFF87171),
+                  ),
+                ),
+                onTap: () async {
+                  _p2p.clearPeerChat(peerId);
+                  setState(() {
+                    _pinnedPeerIds.remove(peerId);
+                    _hiddenPeerIds.add(peerId);
+                  });
+                  await _saveThreadPrefs();
+                  if (ctx.mounted) Navigator.pop(ctx);
+                },
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  void _showRenameDialog(String peerId, String currentName) {
+    final ctrl = TextEditingController(text: currentName);
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: AppTheme.surfaceDark,
+        title: const Text(
+          'Rename Chat / Project',
+          style: TextStyle(color: Colors.white, fontSize: 16),
+        ),
+        content: TextField(
+          controller: ctrl,
+          style: const TextStyle(color: Colors.white, fontSize: 14),
+          decoration: const InputDecoration(
+            hintText: 'Enter new display name...',
+            hintStyle: TextStyle(color: AppTheme.textMuted),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Cancel'),
+          ),
+          ElevatedButton(
+            onPressed: () {
+              final nextName = ctrl.text.trim();
+              if (nextName.isNotEmpty) {
+                _p2p.registerChatPeer(peerId, peerName: nextName);
+              }
+              Navigator.pop(ctx);
+            },
+            style: ElevatedButton.styleFrom(backgroundColor: AppTheme.brandBlue),
+            child: const Text('Save', style: TextStyle(color: Colors.white)),
+          ),
+        ],
       ),
     );
   }
@@ -524,14 +807,24 @@ class _ChatsPageState extends State<ChatsPage> {
 
   @override
   Widget build(BuildContext context) {
-    final allThreads = _p2p.chatThreads;
-    final threads = _searchQuery.isEmpty
-        ? allThreads
-        : allThreads
+    final visibleThreads = _p2p.chatThreads
+        .where((t) => !_hiddenPeerIds.contains(t.peerId))
+        .toList();
+
+    final filtered = _searchQuery.isEmpty
+        ? visibleThreads
+        : visibleThreads
             .where((t) =>
                 t.peerName.toLowerCase().contains(_searchQuery.toLowerCase()) ||
                 t.peerId.toLowerCase().contains(_searchQuery.toLowerCase()))
             .toList();
+
+    // Sort so Pinned chats stay at top
+    final threads = [...filtered]..sort((a, b) {
+        final aPin = _pinnedPeerIds.contains(a.peerId) ? 0 : 1;
+        final bPin = _pinnedPeerIds.contains(b.peerId) ? 0 : 1;
+        return aPin.compareTo(bPin);
+      });
 
     return Scaffold(
       appBar: const AirLinkTopBar(title: 'Chats'),
@@ -603,7 +896,7 @@ class _ChatsPageState extends State<ChatsPage> {
                           ),
                           const SizedBox(height: 4),
                           const Text(
-                            'Tap the + button below to create a Project Workspace, Offline Group, Saved HTML Vault, or ID Chat.',
+                            'Tap + below to create a Project, Group, or ID Chat. Long-press any item for options.',
                             textAlign: TextAlign.center,
                             style: TextStyle(
                               fontSize: 12,
@@ -623,14 +916,24 @@ class _ChatsPageState extends State<ChatsPage> {
                       final badgeText = _threadBadge(thread.peerId);
                       final isProject = thread.peerId.startsWith('PRJ-');
                       final isGroup = thread.peerId.startsWith('GRP-');
+                      final isPinned = _pinnedPeerIds.contains(thread.peerId);
 
                       return InkWell(
                         onTap: () =>
                             _openChatThread(thread.peerId, thread.peerName),
+                        onLongPress: () => _showThreadLongPressPopup(thread),
                         borderRadius: BorderRadius.circular(16),
                         child: Container(
                           padding: const EdgeInsets.all(13),
-                          decoration: AppTheme.cardDecoration(radius: 16),
+                          decoration: BoxDecoration(
+                            color: AppTheme.surfaceDark,
+                            borderRadius: BorderRadius.circular(16),
+                            border: Border.all(
+                              color: isPinned
+                                  ? AppTheme.brandBlue.withValues(alpha: 0.55)
+                                  : AppTheme.cardBorder,
+                            ),
+                          ),
                           child: Row(
                             children: [
                               CircleAvatar(
@@ -663,6 +966,12 @@ class _ChatsPageState extends State<ChatsPage> {
                                   children: [
                                     Row(
                                       children: [
+                                        if (isPinned) ...[
+                                          const Icon(Icons.push_pin_rounded,
+                                              size: 13,
+                                              color: Color(0xFF38BDF8)),
+                                          const SizedBox(width: 4),
+                                        ],
                                         Expanded(
                                           child: Text(
                                             thread.peerName,
