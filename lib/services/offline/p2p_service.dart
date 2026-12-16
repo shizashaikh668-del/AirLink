@@ -67,6 +67,7 @@ class P2PService extends ChangeNotifier {
   final Map<String, String> _knownPeers = {}; // peerId -> peerName
   final Set<String> _handledIncomingFileIds = {};
   final Set<String> _seenMessageIds = {};
+  final Set<String> _unseenThreadIds = {};
 
   // Voice Call State (Phase 4)
   OfflineCallState _callState = OfflineCallState.idle;
@@ -180,6 +181,7 @@ class P2PService extends ChangeNotifier {
         _peersPrefsKey,
         jsonEncode(_knownPeers),
       );
+      await prefs.setStringList('airlink_unseen_threads', _unseenThreadIds.toList());
     } catch (e) {
       debugPrint('P2PService persistChats error: $e');
     }
@@ -715,6 +717,7 @@ class P2PService extends ChangeNotifier {
           );
 
           _chatMessages.add(msg);
+          _unseenThreadIds.add(tid);
           notifyListeners();
           await _persistChats();
           final preview = msg.text.startsWith('::AIRLINK_FILE::')
@@ -871,6 +874,29 @@ class P2PService extends ChangeNotifier {
     _callSeconds = 0;
     _isMicMuted = false;
     notifyListeners();
+  }
+
+  List<ChatThreadSummary> get unseenIncomingThreads {
+    if (_unseenThreadIds.isEmpty) return const [];
+    final unseenLower =
+        _unseenThreadIds.map((e) => e.toLowerCase()).toSet();
+    return chatThreads
+        .where((t) =>
+            !t.isLastFromMe &&
+            t.lastTimestamp.millisecondsSinceEpoch > 0 &&
+            unseenLower.contains(t.peerId.toLowerCase()))
+        .toList();
+  }
+
+  Future<void> markPeerChatAsSeen(String peerId) async {
+    final clean = peerId.trim().toLowerCase();
+    if (clean.isEmpty) return;
+    final before = _unseenThreadIds.length;
+    _unseenThreadIds.removeWhere((id) => id.toLowerCase() == clean);
+    if (_unseenThreadIds.length != before) {
+      notifyListeners();
+      await _persistChats();
+    }
   }
 
     List<ChatThreadSummary> get chatThreads {
@@ -1114,7 +1140,7 @@ class P2PService extends ChangeNotifier {
 
       if (success) {
         unawaited(NotificationService.show(
-          title: 'File Received • ',
+          title: 'File Received â€¢ ',
           body: 'Saved () from ',
         ));
         await _saveHistoryRecord(

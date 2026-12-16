@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import '../components/inline_media_browser.dart';
+import 'chat_detail_page.dart';
 import 'package:flutter_p2p_connection/flutter_p2p_connection.dart';
 import '../components/airlink_top_bar.dart';
 import '../components/qr_connect_sheet.dart';
@@ -58,7 +59,7 @@ class _HomePageState extends State<HomePage>
 
   void _onRadarSweepTick() {
     final val = _radarSweepController.value;
-    // Reset per-rotation trigger set when sweep completes a full 360° circle
+    // Reset per-rotation trigger set when sweep completes a full 360Ã‚Â° circle
     if (val < _lastSweepVal) {
       _pingedThisRotation.clear();
     }
@@ -153,7 +154,7 @@ class _HomePageState extends State<HomePage>
               ),
               const SizedBox(height: 4),
               Text(
-                'Signal Detected ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡Ãƒâ€šÃ‚Â¬ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¢ ${device.deviceAddress}',
+                'Signal Detected ÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã¢â‚¬Â ÃƒÂ¢Ã¢â€šÂ¬Ã¢â€žÂ¢ÃƒÆ’Ã†â€™ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡Ãƒâ€šÃ‚Â¬ÃƒÆ’Ã¢â‚¬Â¦Ãƒâ€šÃ‚Â¡ÃƒÆ’Ã†â€™ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¬ÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€¦Ã‚Â¡ÃƒÆ’Ã†â€™ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¢ ${device.deviceAddress}',
                 style: const TextStyle(
                   fontSize: 11.5,
                   color: AppTheme.statusGreen,
@@ -247,7 +248,7 @@ class _HomePageState extends State<HomePage>
               size: 20,
               color: _p2p.isHosting ? AppTheme.statusGreen : Colors.white,
             ),
-            tooltip: 'Host Group Room (2ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡Ãƒâ€šÃ‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€¦Ã¢â‚¬Å“10)',
+            tooltip: 'Host Group Room (2ÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã¢â‚¬Â ÃƒÂ¢Ã¢â€šÂ¬Ã¢â€žÂ¢ÃƒÆ’Ã†â€™ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡Ãƒâ€šÃ‚Â¬ÃƒÆ’Ã¢â‚¬Â¦Ãƒâ€šÃ‚Â¡ÃƒÆ’Ã†â€™ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¬ÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€¦Ã‚Â¡ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¬ÃƒÆ’Ã†â€™ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â¦ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€¦Ã¢â‚¬Å“10)',
           ),
         ],
       ),
@@ -617,7 +618,7 @@ class _HomePageState extends State<HomePage>
                         ),
                       ),
                       child: Text(
-                        'Visible as: ${IdentityManager.deviceName} (${IdentityManager.airLinkId}) • ${IdentityManager.bioStatus}',
+                        'Visible as: ${IdentityManager.deviceName} (${IdentityManager.airLinkId}) Ã¢â‚¬Â¢ ${IdentityManager.bioStatus}',
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: const TextStyle(
@@ -713,111 +714,148 @@ class _HomePageState extends State<HomePage>
           ),
           const SizedBox(height: 16),
 
-          // Live Recent Offline Chats Preview
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              const Text(
-                'Recent Offline Chats',
-                style: TextStyle(
-                  fontSize: 14.5,
-                  fontWeight: FontWeight.w700,
-                  color: AppTheme.textPrimary,
-                ),
-              ),
-              GestureDetector(
-                onTap: () => widget.onSwitchTab(3),
-                child: const Text(
-                  'Open Chats',
-                  style: TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w600,
-                    color: Color(0xFF60A5FA),
-                  ),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 8),
-          if (_p2p.chatThreads.isNotEmpty)
-            GestureDetector(
-              onTap: () => widget.onSwitchTab(3),
-              child: Container(
-                padding: const EdgeInsets.all(13),
-                decoration: AppTheme.cardDecoration(radius: 16),
-                child: Row(
+          // Unseen Incoming Messages Only (Hidden when all messages are seen or empty)
+          if (_p2p.unseenIncomingThreads.isNotEmpty) ...[
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Row(
                   children: [
-                    CircleAvatar(
-                      radius: 20,
-                      backgroundColor: const Color(0x1F22C55E),
+                    const Text(
+                      'Unread Offline Messages',
+                      style: TextStyle(
+                        fontSize: 14.5,
+                        fontWeight: FontWeight.w700,
+                        color: AppTheme.textPrimary,
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 7, vertical: 2),
+                      decoration: BoxDecoration(
+                        color: AppTheme.statusGreenBg,
+                        borderRadius: BorderRadius.circular(10),
+                      ),
                       child: Text(
-                        _initialsFor(_p2p.chatThreads.first.peerName),
+                        '${_p2p.unseenIncomingThreads.length} New',
                         style: const TextStyle(
-                          fontSize: 13,
+                          fontSize: 10.5,
                           fontWeight: FontWeight.w700,
                           color: AppTheme.statusGreen,
                         ),
                       ),
                     ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            _p2p.chatThreads.first.peerName,
+                  ],
+                ),
+                GestureDetector(
+                  onTap: () => widget.onSwitchTab(3),
+                  child: const Text(
+                    'All Chats',
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      color: Color(0xFF60A5FA),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            ..._p2p.unseenIncomingThreads.take(3).map((thread) {
+              final previewText =
+                  thread.lastMessage.startsWith('::AIRLINK_FILE::')
+                      ? 'Sent a project / HTML file'
+                      : thread.lastMessage;
+              return Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: GestureDetector(
+                  onTap: () async {
+                    await _p2p.markPeerChatAsSeen(thread.peerId);
+                    if (!context.mounted) return;
+                    Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => ChatDetailPage(
+                          peerId: thread.peerId,
+                          peerName: thread.peerName,
+                        ),
+                      ),
+                    );
+                  },
+                  child: Container(
+                    padding: const EdgeInsets.all(13),
+                    decoration: BoxDecoration(
+                      color: AppTheme.surfaceDark,
+                      borderRadius: BorderRadius.circular(16),
+                      border: Border.all(
+                        color: AppTheme.statusGreen.withValues(alpha: 0.45),
+                      ),
+                    ),
+                    child: Row(
+                      children: [
+                        CircleAvatar(
+                          radius: 20,
+                          backgroundColor: const Color(0x1F22C55E),
+                          child: Text(
+                            _initialsFor(thread.peerName),
                             style: const TextStyle(
                               fontSize: 13,
                               fontWeight: FontWeight.w700,
-                              color: AppTheme.textPrimary,
+                              color: AppTheme.statusGreen,
                             ),
                           ),
-                          const SizedBox(height: 2),
-                          Text(
-                            _p2p.chatThreads.first.lastMessage,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              fontSize: 12,
-                              color: AppTheme.textSecondary,
-                            ),
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                thread.peerName,
+                                style: const TextStyle(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w700,
+                                  color: AppTheme.textPrimary,
+                                ),
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                previewText,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w600,
+                                  color: Colors.white,
+                                ),
+                              ),
+                            ],
                           ),
-                        ],
-                      ),
-                    ),
-                    const Icon(Icons.chevron_right_rounded,
-                        color: AppTheme.textMuted),
-                  ],
-                ),
-              ),
-            )
-          else
-            Container(
-              padding: const EdgeInsets.all(14),
-              decoration: AppTheme.cardDecoration(radius: 16),
-              child: const Row(
-                children: [
-                  Icon(Icons.radar_rounded,
-                      color: Color(0xFF38BDF8), size: 22),
-                  SizedBox(width: 12),
-                  Expanded(
-                    child: Text(
-                      'Sonar scanning nearby phones automatically ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡Ãƒâ€šÃ‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€šÃ‚Â you will hear a "tit" ping when a signal is detected.',
-                      style: TextStyle(
-                        fontSize: 11.5,
-                        color: AppTheme.textSecondary,
-                      ),
+                        ),
+                        Container(
+                          width: 9,
+                          height: 9,
+                          margin: const EdgeInsets.only(right: 6),
+                          decoration: const BoxDecoration(
+                            shape: BoxShape.circle,
+                            color: AppTheme.statusGreen,
+                          ),
+                        ),
+                        const Icon(Icons.chevron_right_rounded,
+                            color: AppTheme.textMuted),
+                      ],
                     ),
                   ),
-                ],
-              ),
-            ),
+                ),
+              );
+            }),
+          ],
         ],
       ),
     );
   }
 }
-
 class _PeerRadarNode extends StatelessWidget {
   final String name;
   final String initials;

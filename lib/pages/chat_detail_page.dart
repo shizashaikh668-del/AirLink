@@ -48,6 +48,7 @@ class _ChatDetailPageState extends State<ChatDetailPage> {
   void initState() {
     super.initState();
     _p2p.registerChatPeer(widget.peerId, peerName: widget.peerName);
+    _p2p.markPeerChatAsSeen(widget.peerId);
     _p2p.addListener(_onUpdate);
     _loadChatSecurityAndTheme();
     WidgetsBinding.instance.addPostFrameCallback((_) => _scrollToBottom());
@@ -146,7 +147,7 @@ class _ChatDetailPageState extends State<ChatDetailPage> {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text(
-            'Message queued as Pending — will auto-send when device connects nearby!',
+            'Message queued as Pending â€” will auto-send when device connects nearby!',
             style: TextStyle(color: Colors.white),
           ),
           backgroundColor: Color(0xFF1E293B),
@@ -354,8 +355,8 @@ class _ChatDetailPageState extends State<ChatDetailPage> {
                             ),
                             Text(
                               _isBlocked
-                                  ? 'Blocked • Tap here to Unblock'
-                                  : 'Tap for Profile, Lock & Block • ${widget.peerId}',
+                                  ? 'Blocked â€¢ Tap here to Unblock'
+                                  : 'Tap for Profile, Lock & Block â€¢ ${widget.peerId}',
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(
@@ -438,7 +439,7 @@ class _ChatDetailPageState extends State<ChatDetailPage> {
                           ),
                           const SizedBox(height: 6),
                           const Text(
-                            'Tap the top bar for Profile, Chat Lock & Block/Unblock — or tap (📎) below to attach HTML/code files.',
+                            'Tap the top bar for Profile, Chat Lock & Block/Unblock â€” or tap (ðŸ“Ž) below to attach HTML/code files.',
                             textAlign: TextAlign.center,
                             style: TextStyle(
                               fontSize: 12,
