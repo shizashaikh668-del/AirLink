@@ -1,8 +1,9 @@
+package com.sajid.airlink.airlink
+
 import android.print.PrintAttributes
 import android.print.PrintManager
 import android.webkit.WebView
 import android.webkit.WebViewClient
-package com.sajid.airlink.airlink
 
 import android.app.NotificationChannel
 import android.app.NotificationManager
