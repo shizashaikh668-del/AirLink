@@ -309,7 +309,7 @@ class AirLinkTopBar extends StatelessWidget implements PreferredSizeWidget {
           titleSpacing: 16,
           title: Row(
             children: [
-              AppIcons.svg(AppIcons.brandLogoPath, size: 28),
+              AppIcons.brandLogo(size: 32),
               const SizedBox(width: 10),
               Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
