@@ -17,6 +17,9 @@ class _NavigationShellState extends State<NavigationShell> {
   int _currentIndex = 0;
 
   void _setTab(int index) {
+    if (index == 0) {
+      HomePage.jumpToRadar();
+    }
     setState(() {
       _currentIndex = index;
     });

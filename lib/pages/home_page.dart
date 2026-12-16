@@ -12,6 +12,12 @@ import '../services/offline/sonar_ping_service.dart';
 class HomePage extends StatefulWidget {
   final ValueChanged<int> onSwitchTab;
 
+  static final ValueNotifier<int> resetRadarSignal = ValueNotifier<int>(0);
+
+  static void jumpToRadar() {
+    resetRadarSignal.value++;
+  }
+
   const HomePage({super.key, required this.onSwitchTab});
 
   @override
@@ -34,6 +40,13 @@ class _HomePageState extends State<HomePage>
       duration: const Duration(seconds: 3),
     )..repeat();
     _p2p.addListener(_onP2pUpdate);
+    HomePage.resetRadarSignal.addListener(_onResetRadarSignal);
+  }
+
+  void _onResetRadarSignal() {
+    if (mounted && _activeInlineCategory != null) {
+      setState(() => _activeInlineCategory = null);
+    }
   }
 
   void _onP2pUpdate() {
@@ -44,6 +57,7 @@ class _HomePageState extends State<HomePage>
   void dispose() {
     _radarSweepController.dispose();
     _p2p.removeListener(_onP2pUpdate);
+    HomePage.resetRadarSignal.removeListener(_onResetRadarSignal);
     _searchController.dispose();
     super.dispose();
   }
@@ -103,7 +117,7 @@ class _HomePageState extends State<HomePage>
               ),
               const SizedBox(height: 4),
               Text(
-                'Signal Detected Ã¢â‚¬Â¢ ${device.deviceAddress}',
+                'Signal Detected ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â¢ ${device.deviceAddress}',
                 style: const TextStyle(
                   fontSize: 11.5,
                   color: AppTheme.statusGreen,
@@ -197,7 +211,7 @@ class _HomePageState extends State<HomePage>
               size: 20,
               color: _p2p.isHosting ? AppTheme.statusGreen : Colors.white,
             ),
-            tooltip: 'Host Group Room (2Ã¢â‚¬â€œ10)',
+            tooltip: 'Host Group Room (2ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Å“10)',
           ),
         ],
       ),
@@ -770,7 +784,7 @@ class _HomePageState extends State<HomePage>
                   SizedBox(width: 12),
                   Expanded(
                     child: Text(
-                      'Sonar scanning nearby phones automatically Ã¢â‚¬â€ you will hear a "tit" ping when a signal is detected.',
+                      'Sonar scanning nearby phones automatically ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Â you will hear a "tit" ping when a signal is detected.',
                       style: TextStyle(
                         fontSize: 11.5,
                         color: AppTheme.textSecondary,
