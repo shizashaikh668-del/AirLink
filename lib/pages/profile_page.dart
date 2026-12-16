@@ -1,4 +1,6 @@
+import 'dart:io';
 import 'dart:math' as math;
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -6,6 +8,7 @@ import '../components/airlink_top_bar.dart';
 import '../components/qr_connect_sheet.dart';
 import '../core/app_theme.dart';
 import '../core/identity_manager.dart';
+import '../models/transfer_record.dart';
 import '../services/offline/p2p_service.dart';
 import '../services/offline/sonar_ping_service.dart';
 
@@ -21,6 +24,8 @@ class _ProfilePageState extends State<ProfilePage> {
 
   String _bioStatus = 'Offline P2P Ready • Instant Transfer';
   String _roomPin = '';
+  String _avatarImagePath = '';
+  bool _autoAcceptTrusted = true;
   int _avatarThemeIdx = 0;
 
   static const List<List<Color>> _avatarGradients = [
@@ -42,16 +47,47 @@ class _ProfilePageState extends State<ProfilePage> {
     final prefs = await SharedPreferences.getInstance();
     if (!mounted) return;
     setState(() {
-      _bioStatus =
-          prefs.getString('airlink_bio') ?? 'Offline P2P Ready • Instant Transfer';
+      _bioStatus = prefs.getString('airlink_bio') ??
+          'Offline P2P Ready • Instant Transfer';
       _roomPin = prefs.getString('airlink_room_pin') ?? '';
+      _avatarImagePath = prefs.getString('airlink_avatar_path') ?? '';
+      _autoAcceptTrusted = prefs.getBool('airlink_auto_accept_trusted') ?? true;
       _avatarThemeIdx = prefs.getInt('airlink_avatar_theme') ?? 0;
     });
   }
 
-  Future<void> _saveProfilePref(String key, String value) async {
+  Future<void> _saveStringPref(String key, String value) async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(key, value);
+  }
+
+  Future<void> _pickProfilePhoto() async {
+    final result = await FilePicker.platform.pickFiles(
+      type: FileType.image,
+      allowMultiple: false,
+    );
+    if (result == null || result.files.isEmpty) return;
+    final pickedPath = result.files.first.path;
+    if (pickedPath == null) return;
+
+    final sourceFile = File(pickedPath);
+    if (!await sourceFile.exists()) return;
+
+    // Copy into persistent AirLink folder so avatar survives cache clears
+    final avatarDir = Directory('/storage/emulated/0/Download/AirLink/.profile');
+    String savedPath = pickedPath;
+    try {
+      if (!await avatarDir.exists()) {
+        await avatarDir.create(recursive: true);
+      }
+      final ext = pickedPath.split('.').last;
+      final dest = File('${avatarDir.path}/avatar.$ext');
+      await sourceFile.copy(dest.path);
+      savedPath = dest.path;
+    } catch (_) {}
+
+    setState(() => _avatarImagePath = savedPath);
+    await _saveStringPref('airlink_avatar_path', savedPath);
   }
 
   Future<void> _cycleAvatarTheme() async {
@@ -59,6 +95,231 @@ class _ProfilePageState extends State<ProfilePage> {
     setState(() => _avatarThemeIdx = next);
     final prefs = await SharedPreferences.getInstance();
     await prefs.setInt('airlink_avatar_theme', next);
+  }
+
+  void _showAvatarOptionsSheet() {
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: AppTheme.surfaceDark,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
+      ),
+      builder: (ctx) => Padding(
+        padding: const EdgeInsets.fromLTRB(18, 14, 18, 24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: 38,
+              height: 4,
+              decoration: BoxDecoration(
+                color: AppTheme.cardBorder,
+                borderRadius: BorderRadius.circular(2),
+              ),
+            ),
+            const SizedBox(height: 14),
+            const Text(
+              'Customize Profile Avatar',
+              style: TextStyle(
+                fontSize: 15.5,
+                fontWeight: FontWeight.w800,
+                color: Colors.white,
+              ),
+            ),
+            const SizedBox(height: 12),
+            ListTile(
+              leading: const Icon(Icons.photo_library_rounded,
+                  color: Color(0xFF38BDF8)),
+              title: const Text(
+                'Choose Photo from Gallery',
+                style: TextStyle(color: Colors.white, fontSize: 14),
+              ),
+              onTap: () async {
+                Navigator.pop(ctx);
+                await _pickProfilePhoto();
+              },
+            ),
+            ListTile(
+              leading: const Icon(Icons.palette_rounded,
+                  color: Color(0xFFA855F7)),
+              title: const Text(
+                'Switch Neon Gradient Theme',
+                style: TextStyle(color: Colors.white, fontSize: 14),
+              ),
+              onTap: () async {
+                Navigator.pop(ctx);
+                await _cycleAvatarTheme();
+              },
+            ),
+            if (_avatarImagePath.isNotEmpty)
+              ListTile(
+                leading: const Icon(Icons.delete_outline_rounded,
+                    color: Color(0xFFF87171)),
+                title: const Text(
+                  'Remove Profile Photo',
+                  style: TextStyle(color: Color(0xFFF87171), fontSize: 14),
+                ),
+                onTap: () async {
+                  Navigator.pop(ctx);
+                  setState(() => _avatarImagePath = '');
+                  await _saveStringPref('airlink_avatar_path', '');
+                },
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  void _showSavedContactsManager() {
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: AppTheme.surfaceDark,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (ctx) {
+        final threads = _p2p.chatThreads;
+        return DraggableScrollableSheet(
+          initialChildSize: 0.6,
+          minChildSize: 0.4,
+          maxChildSize: 0.88,
+          expand: false,
+          builder: (_, scrollCtrl) => Padding(
+            padding: const EdgeInsets.fromLTRB(18, 14, 18, 20),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Center(
+                  child: Container(
+                    width: 40,
+                    height: 4,
+                    decoration: BoxDecoration(
+                      color: AppTheme.cardBorder,
+                      borderRadius: BorderRadius.circular(2),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 14),
+                Text(
+                  'Saved Contacts, Groups & Projects (${threads.length})',
+                  style: const TextStyle(
+                    fontSize: 15.5,
+                    fontWeight: FontWeight.w800,
+                    color: Colors.white,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                const Text(
+                  'Permanently stored on your device until you remove them',
+                  style:
+                      TextStyle(fontSize: 11.5, color: AppTheme.textSecondary),
+                ),
+                const SizedBox(height: 12),
+                Expanded(
+                  child: threads.isEmpty
+                      ? const Center(
+                          child: Text(
+                            'No saved contacts or projects yet',
+                            style: TextStyle(
+                                color: AppTheme.textMuted, fontSize: 13),
+                          ),
+                        )
+                      : ListView.separated(
+                          controller: scrollCtrl,
+                          itemCount: threads.length,
+                          separatorBuilder: (_, __) =>
+                              const SizedBox(height: 8),
+                          itemBuilder: (_, idx) {
+                            final item = threads[idx];
+                            return Container(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 12, vertical: 10),
+                              decoration: AppTheme.cardDecoration(radius: 14),
+                              child: Row(
+                                children: [
+                                  CircleAvatar(
+                                    radius: 19,
+                                    backgroundColor: const Color(0x260D6EFD),
+                                    child: Text(
+                                      _initialsFor(item.peerName),
+                                      style: const TextStyle(
+                                        fontSize: 12.5,
+                                        fontWeight: FontWeight.w800,
+                                        color: Color(0xFF60A5FA),
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 10),
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          item.peerName,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: const TextStyle(
+                                            fontSize: 13.5,
+                                            fontWeight: FontWeight.w700,
+                                            color: Colors.white,
+                                          ),
+                                        ),
+                                        Text(
+                                          'ID: ${item.peerId}',
+                                          style: const TextStyle(
+                                            fontSize: 11,
+                                            color: AppTheme.textSecondary,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                  IconButton(
+                                    onPressed: () {
+                                      Clipboard.setData(
+                                          ClipboardData(text: item.peerId));
+                                      ScaffoldMessenger.of(context)
+                                          .showSnackBar(
+                                        SnackBar(
+                                          content: Text(
+                                            'Copied ID: ${item.peerId}',
+                                            style: const TextStyle(
+                                                color: Colors.white),
+                                          ),
+                                          backgroundColor:
+                                              const Color(0xFF1E293B),
+                                          duration: const Duration(seconds: 1),
+                                        ),
+                                      );
+                                    },
+                                    icon: const Icon(Icons.copy_rounded,
+                                        size: 18, color: Color(0xFF60A5FA)),
+                                  ),
+                                  IconButton(
+                                    onPressed: () async {
+                                      await _p2p.removeChatPeer(item.peerId);
+                                      if (ctx.mounted) Navigator.pop(ctx);
+                                    },
+                                    icon: const Icon(
+                                        Icons.delete_outline_rounded,
+                                        size: 19,
+                                        color: Color(0xFFF87171)),
+                                  ),
+                                ],
+                              ),
+                            );
+                          },
+                        ),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
   }
 
   void _onUpdate() {
@@ -111,7 +372,7 @@ class _ProfilePageState extends State<ProfilePage> {
               final val = ctrl.text.trim();
               if (val.isNotEmpty) {
                 setState(() => _bioStatus = val);
-                await _saveProfilePref('airlink_bio', val);
+                await _saveStringPref('airlink_bio', val);
               }
               if (ctx.mounted) Navigator.pop(ctx);
             },
@@ -157,7 +418,7 @@ class _ProfilePageState extends State<ProfilePage> {
             TextButton(
               onPressed: () async {
                 setState(() => _roomPin = '');
-                await _saveProfilePref('airlink_room_pin', '');
+                await _saveStringPref('airlink_room_pin', '');
                 if (ctx.mounted) Navigator.pop(ctx);
               },
               child: const Text('Remove PIN',
@@ -167,7 +428,7 @@ class _ProfilePageState extends State<ProfilePage> {
             onPressed: () async {
               final pin = ctrl.text.trim();
               setState(() => _roomPin = pin);
-              await _saveProfilePref('airlink_room_pin', pin);
+              await _saveStringPref('airlink_room_pin', pin);
               if (ctx.mounted) Navigator.pop(ctx);
             },
             style: ElevatedButton.styleFrom(backgroundColor: AppTheme.brandBlue),
@@ -180,19 +441,26 @@ class _ProfilePageState extends State<ProfilePage> {
 
   @override
   Widget build(BuildContext context) {
-    final totalFiles = _p2p.transferHistory.length;
-    final totalChats = _p2p.chatThreads.length;
+    final totalThreads = _p2p.chatThreads.length;
     final pendingCount = _p2p.chatMessages
         .where((m) => m.isMe && m.status == 'pending')
         .length;
+
+    int totalSharedBytes = 0;
+    for (final rec in _p2p.transferHistory) {
+      totalSharedBytes += rec.fileSizeBytes;
+    }
+
     final grad = _avatarGradients[_avatarThemeIdx % _avatarGradients.length];
+    final hasPhoto =
+        _avatarImagePath.isNotEmpty && File(_avatarImagePath).existsSync();
 
     return Scaffold(
       appBar: const AirLinkTopBar(title: 'Profile', showIdentityPill: false),
       body: ListView(
         padding: const EdgeInsets.fromLTRB(16, 10, 16, 28),
         children: [
-          // Profile Hero Card
+          // 1. Top Hero Identity Card
           Container(
             padding: const EdgeInsets.all(20),
             decoration: AppTheme.cardDecoration(radius: 22),
@@ -201,12 +469,12 @@ class _ProfilePageState extends State<ProfilePage> {
                 Row(
                   children: [
                     GestureDetector(
-                      onTap: _cycleAvatarTheme,
+                      onTap: _showAvatarOptionsSheet,
                       child: Stack(
                         children: [
                           Container(
-                            width: 66,
-                            height: 66,
+                            width: 70,
+                            height: 70,
                             decoration: BoxDecoration(
                               shape: BoxShape.circle,
                               gradient: LinearGradient(
@@ -215,32 +483,41 @@ class _ProfilePageState extends State<ProfilePage> {
                                 end: Alignment.bottomRight,
                               ),
                               border: Border.all(
-                                color: Colors.white.withValues(alpha: 0.25),
+                                color: Colors.white.withValues(alpha: 0.28),
                                 width: 2,
                               ),
+                              image: hasPhoto
+                                  ? DecorationImage(
+                                      image: FileImage(File(_avatarImagePath)),
+                                      fit: BoxFit.cover,
+                                    )
+                                  : null,
                             ),
-                            child: Center(
-                              child: Text(
-                                _initialsFor(IdentityManager.deviceName),
-                                style: const TextStyle(
-                                  fontSize: 22,
-                                  fontWeight: FontWeight.w800,
-                                  color: Colors.white,
-                                ),
-                              ),
-                            ),
+                            child: hasPhoto
+                                ? null
+                                : Center(
+                                    child: Text(
+                                      _initialsFor(IdentityManager.deviceName),
+                                      style: const TextStyle(
+                                        fontSize: 23,
+                                        fontWeight: FontWeight.w800,
+                                        color: Colors.white,
+                                      ),
+                                    ),
+                                  ),
                           ),
                           Positioned(
                             right: 0,
                             bottom: 0,
                             child: Container(
-                              padding: const EdgeInsets.all(4),
-                              decoration: const BoxDecoration(
+                              padding: const EdgeInsets.all(5),
+                              decoration: BoxDecoration(
                                 color: AppTheme.surfaceElevated,
                                 shape: BoxShape.circle,
+                                border: Border.all(color: AppTheme.cardBorder),
                               ),
-                              child: const Icon(Icons.palette_rounded,
-                                  size: 12, color: Color(0xFF38BDF8)),
+                              child: const Icon(Icons.camera_alt_rounded,
+                                  size: 13, color: Color(0xFF38BDF8)),
                             ),
                           ),
                         ],
@@ -256,7 +533,7 @@ class _ProfilePageState extends State<ProfilePage> {
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: const TextStyle(
-                              fontSize: 18,
+                              fontSize: 18.5,
                               fontWeight: FontWeight.w800,
                               color: AppTheme.textPrimary,
                             ),
@@ -264,17 +541,26 @@ class _ProfilePageState extends State<ProfilePage> {
                           const SizedBox(height: 3),
                           GestureDetector(
                             onTap: _showEditBioDialog,
-                            child: Text(
-                              _bioStatus,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                fontSize: 11.5,
-                                color: AppTheme.textSecondary,
-                              ),
+                            child: Row(
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    _bioStatus,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                      fontSize: 11.5,
+                                      color: AppTheme.textSecondary,
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 4),
+                                const Icon(Icons.edit_outlined,
+                                    size: 12, color: AppTheme.textMuted),
+                              ],
                             ),
                           ),
-                          const SizedBox(height: 6),
+                          const SizedBox(height: 7),
                           GestureDetector(
                             onTap: () {
                               Clipboard.setData(
@@ -377,20 +663,20 @@ class _ProfilePageState extends State<ProfilePage> {
           ),
           const SizedBox(height: 14),
 
-          // Live Offline Activity Stats
+          // 2. Live Offline Activity & Data Volume Stats
           Row(
             children: [
               _StatCard(
-                label: 'Files Shared',
-                value: '$totalFiles',
-                icon: Icons.folder_shared_rounded,
+                label: 'Data Shared',
+                value: TransferRecord.formatBytes(totalSharedBytes),
+                icon: Icons.swap_horiz_rounded,
                 color: const Color(0xFF38BDF8),
               ),
               const SizedBox(width: 10),
               _StatCard(
-                label: 'Threads',
-                value: '$totalChats',
-                icon: Icons.chat_bubble_rounded,
+                label: 'Saved Hubs',
+                value: '$totalThreads',
+                icon: Icons.people_alt_rounded,
                 color: AppTheme.statusGreen,
               ),
               const SizedBox(width: 10),
@@ -405,7 +691,7 @@ class _ProfilePageState extends State<ProfilePage> {
           const SizedBox(height: 18),
 
           const Text(
-            'Security & Offline Controls',
+            'Security, Contacts & Offline Controls',
             style: TextStyle(
               fontSize: 14.5,
               fontWeight: FontWeight.w700,
@@ -414,10 +700,55 @@ class _ProfilePageState extends State<ProfilePage> {
           ),
           const SizedBox(height: 10),
 
+          // 3. Security & Hardware Controls Card
           Container(
             decoration: AppTheme.cardDecoration(radius: 18),
             child: Column(
               children: [
+                ListTile(
+                  onTap: _showSavedContactsManager,
+                  leading: const Icon(Icons.contacts_rounded,
+                      color: Color(0xFF60A5FA)),
+                  title: const Text(
+                    'Saved Contacts & Projects',
+                    style: TextStyle(
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w600,
+                      color: AppTheme.textPrimary,
+                    ),
+                  ),
+                  subtitle: Text(
+                    '$totalThreads saved IDs, groups & workspaces',
+                    style: const TextStyle(
+                        fontSize: 11.5, color: AppTheme.textSecondary),
+                  ),
+                  trailing: const Icon(Icons.chevron_right_rounded,
+                      color: AppTheme.textMuted),
+                ),
+                const Divider(height: 1, color: AppTheme.cardBorder),
+                SwitchListTile(
+                  value: _autoAcceptTrusted,
+                  activeThumbColor: AppTheme.brandBlue,
+                  title: const Text(
+                    'Auto-Accept from Saved Friends',
+                    style: TextStyle(
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w600,
+                      color: AppTheme.textPrimary,
+                    ),
+                  ),
+                  subtitle: const Text(
+                    'Automatically receive & save files from saved peers',
+                    style: TextStyle(
+                        fontSize: 11.5, color: AppTheme.textSecondary),
+                  ),
+                  onChanged: (val) async {
+                    setState(() => _autoAcceptTrusted = val);
+                    final prefs = await SharedPreferences.getInstance();
+                    await prefs.setBool('airlink_auto_accept_trusted', val);
+                  },
+                ),
+                const Divider(height: 1, color: AppTheme.cardBorder),
                 SwitchListTile(
                   value: IdentityManager.autoReconnect,
                   activeThumbColor: AppTheme.brandBlue,
@@ -464,8 +795,8 @@ class _ProfilePageState extends State<ProfilePage> {
                 const Divider(height: 1, color: AppTheme.cardBorder),
                 ListTile(
                   onTap: _showRoomPinDialog,
-                  leading: const Icon(Icons.lock_rounded,
-                      color: Color(0xFF38BDF8)),
+                  leading:
+                      const Icon(Icons.lock_rounded, color: Color(0xFF38BDF8)),
                   title: const Text(
                     'Offline Room Security PIN',
                     style: TextStyle(
@@ -528,7 +859,7 @@ class _StatCard extends StatelessWidget {
   Widget build(BuildContext context) {
     return Expanded(
       child: Container(
-        padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 10),
+        padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 8),
         decoration: AppTheme.cardDecoration(radius: 16),
         child: Column(
           children: [
@@ -536,8 +867,10 @@ class _StatCard extends StatelessWidget {
             const SizedBox(height: 6),
             Text(
               value,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
               style: const TextStyle(
-                fontSize: 18,
+                fontSize: 16,
                 fontWeight: FontWeight.w800,
                 color: AppTheme.textPrimary,
               ),
