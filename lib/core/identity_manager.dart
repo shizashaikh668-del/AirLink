@@ -9,6 +9,7 @@ class IdentityManager {
 
   static const String _keyAirLinkId = 'airlink_unique_id';
   static const String _keyDeviceName = 'airlink_device_name';
+  static const String _keyBioStatus = 'airlink_bio';
   static const String _keyRoomPin = 'airlink_room_pin';
   static const String _keyAutoReconnect = 'airlink_auto_reconnect';
 
@@ -16,11 +17,13 @@ class IdentityManager {
 
   static String _cachedId = '';
   static String _cachedName = 'Android Phone';
+  static String _cachedBio = 'Offline P2P Ready • Instant Transfer';
   static String _cachedPin = '';
   static bool _autoReconnect = true;
 
   static String get airLinkId => _cachedId;
   static String get deviceName => _cachedName;
+  static String get bioStatus => _cachedBio;
   static String get roomPin => _cachedPin;
   static bool get autoReconnect => _autoReconnect;
 
@@ -35,6 +38,8 @@ class IdentityManager {
 
     _cachedId = savedId;
     _cachedName = prefs.getString(_keyDeviceName) ?? 'Android Phone';
+    _cachedBio =
+        prefs.getString(_keyBioStatus) ?? 'Offline P2P Ready • Instant Transfer';
     _cachedPin = prefs.getString(_keyRoomPin) ?? '';
     _autoReconnect = prefs.getBool(_keyAutoReconnect) ?? true;
   }
@@ -43,7 +48,8 @@ class IdentityManager {
     final rand = Random.secure();
     final digits = (1000 + rand.nextInt(9000)).toString();
     const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-    final suffix = List.generate(3, (_) => chars[rand.nextInt(chars.length)]).join();
+    final suffix =
+        List.generate(3, (_) => chars[rand.nextInt(chars.length)]).join();
     return '${AppConstants.idPrefix}-$digits-$suffix';
   }
 
@@ -65,6 +71,15 @@ class IdentityManager {
     version.value++;
   }
 
+  static Future<void> setBioStatus(String bio) async {
+    final trimmed = bio.trim();
+    _cachedBio =
+        trimmed.isEmpty ? 'Offline P2P Ready • Instant Transfer' : trimmed;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_keyBioStatus, _cachedBio);
+    version.value++;
+  }
+
   static Future<void> setRoomPin(String pin) async {
     _cachedPin = pin.trim();
     final prefs = await SharedPreferences.getInstance();
@@ -82,6 +97,7 @@ class IdentityManager {
       'app': AppConstants.appName,
       'id': _cachedId,
       'name': _cachedName,
+      'bio': _cachedBio,
       'ip': localIp ?? '',
       'pinRequired': _cachedPin.isNotEmpty,
     });

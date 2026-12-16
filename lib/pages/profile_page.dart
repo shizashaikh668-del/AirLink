@@ -28,7 +28,7 @@ class ProfilePage extends StatefulWidget {
 class _ProfilePageState extends State<ProfilePage> {
   final P2PService _p2p = P2PService.instance;
 
-  String _bioStatus = 'Offline P2P Ready â€¢ Instant Transfer';
+  String _bioStatus = 'Offline P2P Ready Ã¢â‚¬Â¢ Instant Transfer';
   String _roomPin = '';
   String _avatarImagePath = '';
   bool _autoAcceptTrusted = true;
@@ -54,7 +54,7 @@ class _ProfilePageState extends State<ProfilePage> {
     if (!mounted) return;
     setState(() {
       _bioStatus = prefs.getString('airlink_bio') ??
-          'Offline P2P Ready â€¢ Instant Transfer';
+          'Offline P2P Ready Ã¢â‚¬Â¢ Instant Transfer';
       _roomPin = prefs.getString('airlink_room_pin') ?? '';
       _avatarImagePath = prefs.getString('airlink_avatar_path') ?? '';
       _autoAcceptTrusted = prefs.getBool('airlink_auto_accept_trusted') ?? true;
@@ -378,7 +378,8 @@ class _ProfilePageState extends State<ProfilePage> {
               final val = ctrl.text.trim();
               if (val.isNotEmpty) {
                 setState(() => _bioStatus = val);
-                await _saveStringPref('airlink_bio', val);
+                await IdentityManager.setBioStatus(val);
+                await P2PService.instance.refreshIdentity();
               }
               if (ctx.mounted) Navigator.pop(ctx);
             },

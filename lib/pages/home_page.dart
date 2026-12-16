@@ -6,6 +6,7 @@ import '../components/airlink_top_bar.dart';
 import '../components/qr_connect_sheet.dart';
 import '../core/app_icons.dart';
 import '../core/app_theme.dart';
+import '../core/identity_manager.dart';
 import '../services/offline/p2p_service.dart';
 import '../services/offline/sonar_ping_service.dart';
 
@@ -41,6 +42,7 @@ class _HomePageState extends State<HomePage>
     )..repeat();
     _p2p.addListener(_onP2pUpdate);
     HomePage.resetRadarSignal.addListener(_onResetRadarSignal);
+    IdentityManager.version.addListener(_onP2pUpdate);
   }
 
   void _onResetRadarSignal() {
@@ -58,6 +60,7 @@ class _HomePageState extends State<HomePage>
     _radarSweepController.dispose();
     _p2p.removeListener(_onP2pUpdate);
     HomePage.resetRadarSignal.removeListener(_onResetRadarSignal);
+    IdentityManager.version.removeListener(_onP2pUpdate);
     _searchController.dispose();
     super.dispose();
   }
@@ -117,7 +120,7 @@ class _HomePageState extends State<HomePage>
               ),
               const SizedBox(height: 4),
               Text(
-                'Signal Detected ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â¢ ${device.deviceAddress}',
+                'Signal Detected ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€šÃ‚Â¢ ${device.deviceAddress}',
                 style: const TextStyle(
                   fontSize: 11.5,
                   color: AppTheme.statusGreen,
@@ -211,7 +214,7 @@ class _HomePageState extends State<HomePage>
               size: 20,
               color: _p2p.isHosting ? AppTheme.statusGreen : Colors.white,
             ),
-            tooltip: 'Host Group Room (2ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Å“10)',
+            tooltip: 'Host Group Room (2ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã…â€œ10)',
           ),
         ],
       ),
@@ -559,17 +562,46 @@ class _HomePageState extends State<HomePage>
                       ),
                       const SizedBox(height: 8),
                       Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 24),
-                        child: Text(
-                          _p2p.statusMessage,
-                          textAlign: TextAlign.center,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            fontSize: 11.5,
-                            fontWeight: FontWeight.w600,
-                            color: AppTheme.textSecondary,
-                          ),
+                        padding: const EdgeInsets.symmetric(horizontal: 18),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              _p2p.statusMessage,
+                              textAlign: TextAlign.center,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w600,
+                                color: AppTheme.textSecondary,
+                              ),
+                            ),
+                            const SizedBox(height: 6),
+                            GestureDetector(
+                              onTap: () => AirLinkTopBar.showEditIdentityDialog(context),
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                                decoration: BoxDecoration(
+                                  color: const Color(0x1F0D6EFD),
+                                  borderRadius: BorderRadius.circular(12),
+                                  border: Border.all(
+                                    color: AppTheme.brandBlue.withValues(alpha: 0.4),
+                                  ),
+                                ),
+                                child: Text(
+                                  'Visible as: ${IdentityManager.deviceName} (${IdentityManager.airLinkId}) • ${IdentityManager.bioStatus}',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    fontSize: 10.5,
+                                    fontWeight: FontWeight.w600,
+                                    color: Color(0xFF60A5FA),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ],
                         ),
                       ),
                     ],
@@ -784,7 +816,7 @@ class _HomePageState extends State<HomePage>
                   SizedBox(width: 12),
                   Expanded(
                     child: Text(
-                      'Sonar scanning nearby phones automatically ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Â you will hear a "tit" ping when a signal is detected.',
+                      'Sonar scanning nearby phones automatically ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â you will hear a "tit" ping when a signal is detected.',
                       style: TextStyle(
                         fontSize: 11.5,
                         color: AppTheme.textSecondary,

@@ -23,6 +23,7 @@ class AirLinkTopBar extends StatelessWidget implements PreferredSizeWidget {
   static void showEditIdentityDialog(BuildContext context) {
     final idCtrl = TextEditingController(text: IdentityManager.airLinkId);
     final nameCtrl = TextEditingController(text: IdentityManager.deviceName);
+    final bioCtrl = TextEditingController(text: IdentityManager.bioStatus);
 
     showDialog(
       context: context,
@@ -30,53 +31,77 @@ class AirLinkTopBar extends StatelessWidget implements PreferredSizeWidget {
         backgroundColor: AppTheme.surfaceDark,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
         title: const Text(
-          'Customize AirLink ID & Name',
-          style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: Colors.white),
+          'Edit Radar Profile, ID & Bio',
+          style: TextStyle(
+              fontSize: 16, fontWeight: FontWeight.w700, color: Colors.white),
         ),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            TextField(
-              controller: idCtrl,
-              style: const TextStyle(color: Colors.white, fontSize: 14),
-              decoration: InputDecoration(
-                labelText: 'Custom AirLink ID (e.g. Sajid125)',
-                labelStyle: const TextStyle(color: AppTheme.textSecondary, fontSize: 12),
-                filled: true,
-                fillColor: AppTheme.surfaceElevated,
-                border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                controller: nameCtrl,
+                style: const TextStyle(color: Colors.white, fontSize: 14),
+                decoration: InputDecoration(
+                  labelText: 'Your Display Name',
+                  labelStyle: const TextStyle(
+                      color: AppTheme.textSecondary, fontSize: 12),
+                  filled: true,
+                  fillColor: AppTheme.surfaceElevated,
+                  border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(12)),
+                ),
               ),
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: nameCtrl,
-              style: const TextStyle(color: Colors.white, fontSize: 14),
-              decoration: InputDecoration(
-                labelText: 'Device / Display Name',
-                labelStyle: const TextStyle(color: AppTheme.textSecondary, fontSize: 12),
-                filled: true,
-                fillColor: AppTheme.surfaceElevated,
-                border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+              const SizedBox(height: 12),
+              TextField(
+                controller: idCtrl,
+                style: const TextStyle(color: Colors.white, fontSize: 14),
+                decoration: InputDecoration(
+                  labelText: 'Custom AirLink ID (e.g. Sajid125)',
+                  labelStyle: const TextStyle(
+                      color: AppTheme.textSecondary, fontSize: 12),
+                  filled: true,
+                  fillColor: AppTheme.surfaceElevated,
+                  border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(12)),
+                ),
               ),
-            ),
-          ],
+              const SizedBox(height: 12),
+              TextField(
+                controller: bioCtrl,
+                maxLength: 60,
+                style: const TextStyle(color: Colors.white, fontSize: 13.5),
+                decoration: InputDecoration(
+                  labelText: 'Status / Bio (Visible on Radar & Profile)',
+                  labelStyle: const TextStyle(
+                      color: AppTheme.textSecondary, fontSize: 12),
+                  filled: true,
+                  fillColor: AppTheme.surfaceElevated,
+                  border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(12)),
+                ),
+              ),
+            ],
+          ),
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx),
-            child: const Text('Cancel', style: TextStyle(color: AppTheme.textSecondary)),
+            child: const Text('Cancel',
+                style: TextStyle(color: AppTheme.textSecondary)),
           ),
           ElevatedButton(
             onPressed: () async {
               await IdentityManager.setCustomAirLinkId(idCtrl.text);
               await IdentityManager.setDeviceName(nameCtrl.text);
+              await IdentityManager.setBioStatus(bioCtrl.text);
               await P2PService.instance.refreshIdentity();
               if (ctx.mounted) Navigator.pop(ctx);
               if (context.mounted) {
                 ScaffoldMessenger.of(context).showSnackBar(
                   SnackBar(
                     content: Text(
-                      'Saved: ${IdentityManager.deviceName} (${IdentityManager.airLinkId})',
+                      'Radar Updated: ${IdentityManager.deviceName} (${IdentityManager.airLinkId})',
                       style: const TextStyle(color: Colors.white),
                     ),
                     backgroundColor: const Color(0xFF1E293B),
@@ -88,7 +113,7 @@ class AirLinkTopBar extends StatelessWidget implements PreferredSizeWidget {
               backgroundColor: AppTheme.brandBlue,
               foregroundColor: Colors.white,
             ),
-            child: const Text('Save'),
+            child: const Text('Save & Broadcast'),
           ),
         ],
       ),
@@ -120,16 +145,21 @@ class AirLinkTopBar extends StatelessWidget implements PreferredSizeWidget {
                       letterSpacing: -0.3,
                     ),
                   ),
-                  const Row(
+                  Row(
                     children: [
-                      Icon(Icons.circle, size: 7, color: AppTheme.statusGreen),
-                      SizedBox(width: 5),
-                      Text(
-                        'Offline Ready',
-                        style: TextStyle(
-                          fontSize: 10.5,
-                          fontWeight: FontWeight.w600,
-                          color: AppTheme.statusGreen,
+                      const Icon(Icons.circle,
+                          size: 7, color: AppTheme.statusGreen),
+                      const SizedBox(width: 5),
+                      ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 145),
+                        child: Text(
+                          IdentityManager.deviceName,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 10.5,
+                            fontWeight: FontWeight.w600,
+                            color: AppTheme.statusGreen,
+                          ),
                         ),
                       ),
                     ],
@@ -141,7 +171,8 @@ class AirLinkTopBar extends StatelessWidget implements PreferredSizeWidget {
                 GestureDetector(
                   onTap: () => showEditIdentityDialog(context),
                   onLongPress: () {
-                    Clipboard.setData(ClipboardData(text: IdentityManager.airLinkId));
+                    Clipboard.setData(
+                        ClipboardData(text: IdentityManager.airLinkId));
                     ScaffoldMessenger.of(context).showSnackBar(
                       SnackBar(
                         content: Text(
@@ -154,7 +185,8 @@ class AirLinkTopBar extends StatelessWidget implements PreferredSizeWidget {
                     );
                   },
                   child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
                     decoration: BoxDecoration(
                       color: AppTheme.surfaceElevated,
                       borderRadius: BorderRadius.circular(20),
@@ -177,7 +209,8 @@ class AirLinkTopBar extends StatelessWidget implements PreferredSizeWidget {
                           ),
                         ),
                         const SizedBox(width: 5),
-                        const Icon(Icons.edit_rounded, size: 12, color: Color(0xFF60A5FA)),
+                        const Icon(Icons.edit_rounded,
+                            size: 12, color: Color(0xFF60A5FA)),
                       ],
                     ),
                   ),

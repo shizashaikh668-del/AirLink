@@ -200,6 +200,7 @@ class P2PService extends ChangeNotifier {
   }
 
     Future<void> refreshIdentity() async {
+    if (isConnected) { unawaited(_sendIdentityHandshake()); }
     _isInitialized = false;
     if (_isHosting) {
       await stopHosting();
@@ -565,6 +566,7 @@ class P2PService extends ChangeNotifier {
       'type': 'airlink_hello',
       'name': IdentityManager.deviceName,
       'id': IdentityManager.airLinkId,
+      'bio': IdentityManager.bioStatus,
     }));
   }
 
@@ -637,6 +639,7 @@ class P2PService extends ChangeNotifier {
         if (type == 'airlink_hello') {
           final remoteName = (decoded['name'] as String? ?? '').trim();
           final remoteId = (decoded['id'] as String? ?? '').trim();
+          final remoteBio = (decoded['bio'] as String? ?? '').trim();
           if (remoteName.isNotEmpty) {
             final label = remoteId.isNotEmpty ? '$remoteName ($remoteId)' : remoteName;
             _connectedPeerName = label;
@@ -644,6 +647,11 @@ class P2PService extends ChangeNotifier {
             if (remoteId.isNotEmpty) {
               _knownPeers[remoteId] = remoteName;
               unawaited(_persistChats());
+              if (remoteBio.isNotEmpty) {
+                SharedPreferences.getInstance().then((prefs) {
+                  prefs.setString('airlink_peer_${remoteId}_remote_bio', remoteBio);
+                });
+              }
             }
             notifyListeners();
           }
