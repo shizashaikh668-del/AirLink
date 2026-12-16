@@ -17,7 +17,11 @@ class BottomNavBar extends StatelessWidget {
     final items = [
       _NavItem(svgIcon: AppIcons.home, label: 'Home'),
       _NavItem(svgIcon: AppIcons.transfer, label: 'Transfer'),
-      _NavItem(svgIcon: AppIcons.files, label: 'Files'),
+      _NavItem(
+        materialIcon: Icons.note_alt_outlined,
+        activeMaterialIcon: Icons.note_alt_rounded,
+        label: 'Notes',
+      ),
       _NavItem(svgIcon: AppIcons.chats, label: 'Chats'),
       _NavItem(
         materialIcon: Icons.person_outline_rounded,

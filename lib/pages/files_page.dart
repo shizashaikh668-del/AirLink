@@ -1,12 +1,50 @@
+import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import '../components/airlink_top_bar.dart';
 import '../components/live_html_preview_page.dart';
-import '../core/app_icons.dart';
 import '../core/app_theme.dart';
-import '../models/transfer_record.dart';
 import '../services/offline/p2p_service.dart';
+
+class AirLinkNote {
+  final String id;
+  final String title;
+  final String content;
+  final bool isPinned;
+  final bool isHtmlCode;
+  final DateTime updatedAt;
+
+  AirLinkNote({
+    required this.id,
+    required this.title,
+    required this.content,
+    this.isPinned = false,
+    this.isHtmlCode = false,
+    required this.updatedAt,
+  });
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'title': title,
+        'content': content,
+        'isPinned': isPinned,
+        'isHtmlCode': isHtmlCode,
+        'updatedAt': updatedAt.toIso8601String(),
+      };
+
+  factory AirLinkNote.fromJson(Map<String, dynamic> json) => AirLinkNote(
+        id: json['id'] as String? ??
+            DateTime.now().millisecondsSinceEpoch.toString(),
+        title: json['title'] as String? ?? 'Untitled Note',
+        content: json['content'] as String? ?? '',
+        isPinned: json['isPinned'] as bool? ?? false,
+        isHtmlCode: json['isHtmlCode'] as bool? ?? false,
+        updatedAt: DateTime.tryParse(json['updatedAt'] as String? ?? '') ??
+            DateTime.now(),
+      );
+}
 
 class FilesPage extends StatefulWidget {
   static final ValueNotifier<int> resetSignal = ValueNotifier<int>(0);
@@ -22,29 +60,30 @@ class FilesPage extends StatefulWidget {
 }
 
 class _FilesPageState extends State<FilesPage> {
-  final P2PService _p2p = P2PService.instance;
-  String _selectedCategory = 'All';
+  static const String _notesPrefsKey = 'airlink_offline_notes_v1';
 
-  static const List<String> _filters = [
-    'All',
-    'HTML / Code',
-    'Gallery',
-    'Videos',
-    'Music',
-    'Apps',
-    'Docs',
-  ];
+  final P2PService _p2p = P2PService.instance;
+  final TextEditingController _searchCtrl = TextEditingController();
+
+  List<AirLinkNote> _notes = [];
+  String _searchQuery = '';
+  String _selectedFilter = 'All Notes'; // All Notes, Pinned, HTML / Code
 
   @override
   void initState() {
     super.initState();
+    _loadNotes();
     _p2p.addListener(_onChanged);
     FilesPage.resetSignal.addListener(_onResetRoot);
   }
 
   void _onResetRoot() {
     if (mounted) {
-      setState(() => _selectedCategory = 'All');
+      _searchCtrl.clear();
+      setState(() {
+        _searchQuery = '';
+        _selectedFilter = 'All Notes';
+      });
     }
   }
 
@@ -56,449 +95,700 @@ class _FilesPageState extends State<FilesPage> {
   void dispose() {
     _p2p.removeListener(_onChanged);
     FilesPage.resetSignal.removeListener(_onResetRoot);
+    _searchCtrl.dispose();
     super.dispose();
   }
 
-  bool _isCodeOrHtml(String name) {
-    final lower = name.toLowerCase();
-    return lower.endsWith('.html') ||
-        lower.endsWith('.htm') ||
-        lower.endsWith('.css') ||
-        lower.endsWith('.js') ||
-        lower.endsWith('.json') ||
-        lower.endsWith('.md') ||
-        lower.endsWith('.dart') ||
-        lower.endsWith('.py') ||
-        lower.endsWith('.txt');
-  }
-
-  String _iconForCategory(String cat, String fileName) {
-    if (_isCodeOrHtml(fileName)) return AppIcons.docs;
-    switch (cat) {
-      case 'Videos':
-        return AppIcons.videos;
-      case 'Gallery':
-        return AppIcons.gallery;
-      case 'Music':
-        return AppIcons.music;
-      case 'Apps':
-        return AppIcons.apps;
-      default:
-        return AppIcons.docs;
+  Future<void> _loadNotes() async {
+    final prefs = await SharedPreferences.getInstance();
+    final raw = prefs.getString(_notesPrefsKey);
+    if (raw != null && raw.isNotEmpty) {
+      try {
+        final decoded = jsonDecode(raw) as List<dynamic>;
+        if (mounted) {
+          setState(() {
+            _notes = decoded
+                .map((e) => AirLinkNote.fromJson(e as Map<String, dynamic>))
+                .toList();
+          });
+        }
+      } catch (_) {}
     }
   }
 
-  Color _colorForCategory(String cat, String fileName) {
-    if (_isCodeOrHtml(fileName)) return const Color(0xFFEC4899);
-    switch (cat) {
-      case 'Videos':
-        return const Color(0xFF0D6EFD);
-      case 'Gallery':
-        return const Color(0xFF22C55E);
-      case 'Music':
-        return const Color(0xFFF59E0B);
-      case 'Apps':
-        return const Color(0xFF8B5CF6);
-      default:
-        return const Color(0xFF38BDF8);
-    }
-  }
-
-  Future<void> _openRecord(TransferRecord rec) async {
-    final file = File(rec.localPath);
-    if (rec.localPath.isEmpty || !await file.exists()) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            'Saved location: Download/AirLink/${rec.fileName}',
-            style: const TextStyle(color: Colors.white),
-          ),
-          backgroundColor: const Color(0xFF1E293B),
-        ),
-      );
-      return;
-    }
-
-    if (_isCodeOrHtml(rec.fileName)) {
-      if (!mounted) return;
-      Navigator.push(
-        context,
-        MaterialPageRoute(
-          builder: (_) => LiveHtmlPreviewPage(
-            filePath: file.path,
-            fileName: rec.fileName,
-          ),
-        ),
-      );
-      return;
-    }
-
-    try {
-      const channel = MethodChannel('com.sajid.airlink/media_viewer');
-      await channel.invokeMethod('openFile', {
-        'path': file.path,
-        'mimeType': '*/*',
-      });
-    } catch (_) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            'Saved at: ${file.path}',
-            style: const TextStyle(color: Colors.white),
-          ),
-          backgroundColor: const Color(0xFF1E293B),
-        ),
-      );
-    }
-  }
-
-  void _showQuickHtmlStudio() {
-    final nameCtrl = TextEditingController(text: 'index.html');
-    final codeCtrl = TextEditingController(
-      text: '''<!DOCTYPE html>
-<html>
-<head>
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <style>
-    body { margin:0; height:100vh; display:flex; align-items:center; justify-content:center; background:#090D16; color:#38BDF8; font-family:sans-serif; }
-    .card { padding:24px; border-radius:18px; border:1px solid #1E293B; background:#111827; text-align:center; }
-  </style>
-</head>
-<body>
-  <div class="card">
-    <h2>AirLink Live HTML</h2>
-    <p style="color:#94A3B8;">Offline Instant Preview Ready!</p>
-  </div>
-</body>
-</html>''',
+  Future<void> _saveNotes() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(
+      _notesPrefsKey,
+      jsonEncode(_notes.map((n) => n.toJson()).toList()),
     );
+  }
 
-    showModalBottomSheet(
+  bool _looksLikeHtml(String text) {
+    final lower = text.toLowerCase();
+    return lower.contains('<html') ||
+        lower.contains('<!doctype') ||
+        lower.contains('<div') ||
+        lower.contains('<script') ||
+        lower.contains('<style') ||
+        lower.contains('<body');
+  }
+
+  Future<void> _openNoteEditor({AirLinkNote? existing}) async {
+    final titleCtrl = TextEditingController(text: existing?.title ?? '');
+    final contentCtrl = TextEditingController(text: existing?.content ?? '');
+    bool isPinned = existing?.isPinned ?? false;
+    bool isHtmlCode = existing?.isHtmlCode ?? false;
+
+    await showModalBottomSheet(
       context: context,
       isScrollControlled: true,
       backgroundColor: AppTheme.surfaceDark,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
       ),
-      builder: (ctx) => Padding(
-        padding: EdgeInsets.fromLTRB(
-          18,
-          14,
-          18,
-          MediaQuery.of(ctx).viewInsets.bottom + 22,
-        ),
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Text(
-                'Quick HTML Scratchpad',
-                style: TextStyle(
-                  fontSize: 16,
-                  fontWeight: FontWeight.w800,
-                  color: Colors.white,
-                ),
+      builder: (ctx) {
+        return StatefulBuilder(
+          builder: (ctx, setModalState) {
+            return Padding(
+              padding: EdgeInsets.fromLTRB(
+                18,
+                14,
+                18,
+                MediaQuery.of(ctx).viewInsets.bottom + 20,
               ),
-              const SizedBox(height: 4),
-              const Text(
-                'Write or paste HTML/CSS/JS and run Live Output offline',
-                style: TextStyle(fontSize: 11.5, color: AppTheme.textSecondary),
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: nameCtrl,
-                style: const TextStyle(color: Colors.white, fontSize: 13.5),
-                decoration: InputDecoration(
-                  labelText: 'File Name (e.g. demo.html)',
-                  labelStyle: const TextStyle(
-                      color: AppTheme.textSecondary, fontSize: 12),
-                  filled: true,
-                  fillColor: AppTheme.surfaceElevated,
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 10),
-              TextField(
-                controller: codeCtrl,
-                maxLines: 7,
-                style: const TextStyle(
-                  color: Color(0xFFE2E8F0),
-                  fontFamily: 'monospace',
-                  fontSize: 12,
-                ),
-                decoration: InputDecoration(
-                  filled: true,
-                  fillColor: AppTheme.surfaceElevated,
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 14),
-              SizedBox(
-                width: double.infinity,
-                child: ElevatedButton.icon(
-                  onPressed: () async {
-                    final rawName = nameCtrl.text.trim().isEmpty
-                        ? 'preview.html'
-                        : nameCtrl.text.trim();
-                    final fileName =
-                        rawName.contains('.') ? rawName : '$rawName.html';
-                    final dir = Directory(
-                        '/storage/emulated/0/Download/AirLink/Projects');
-                    if (!await dir.exists()) {
-                      await dir.create(recursive: true);
-                    }
-                    final savedFile = File('${dir.path}/$fileName');
-                    await savedFile.writeAsString(codeCtrl.text);
-
-                    if (ctx.mounted) Navigator.pop(ctx);
-                    if (!mounted) return;
-                    Navigator.push(
-                      context,
-                      MaterialPageRoute(
-                        builder: (_) => LiveHtmlPreviewPage(
-                          filePath: savedFile.path,
-                          fileName: fileName,
-                        ),
-                      ),
-                    );
-                  },
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: AppTheme.brandBlue,
-                    foregroundColor: Colors.white,
-                    padding: const EdgeInsets.symmetric(vertical: 13),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                  ),
-                  icon: const Icon(Icons.play_circle_fill_rounded, size: 19),
-                  label: const Text(
-                    'Save & Run Live Preview',
-                    style: TextStyle(fontWeight: FontWeight.w700),
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final all = _p2p.transferHistory;
-    final items = _selectedCategory == 'All'
-        ? all
-        : (_selectedCategory == 'HTML / Code'
-            ? all.where((r) => _isCodeOrHtml(r.fileName)).toList()
-            : all.where((r) => r.category == _selectedCategory).toList());
-
-    return Scaffold(
-      appBar: AirLinkTopBar(
-        title: 'Files Vault',
-        actions: [
-          IconButton(
-            onPressed: _showQuickHtmlStudio,
-            icon: const Icon(Icons.code_rounded,
-                color: Color(0xFF38BDF8), size: 22),
-            tooltip: 'Quick HTML Scratchpad',
-          ),
-          if (all.isNotEmpty)
-            IconButton(
-              onPressed: () => _p2p.clearHistory(),
-              icon: const Icon(Icons.delete_sweep_rounded, size: 21),
-              tooltip: 'Clear History',
-            ),
-        ],
-      ),
-      floatingActionButton: FloatingActionButton.extended(
-        onPressed: _showQuickHtmlStudio,
-        backgroundColor: AppTheme.brandBlue,
-        foregroundColor: Colors.white,
-        icon: const Icon(Icons.html_rounded, size: 22),
-        label: const Text(
-          'HTML Studio',
-          style: TextStyle(fontWeight: FontWeight.w700),
-        ),
-      ),
-      body: Column(
-        children: [
-          // Category Filter Chips
-          SizedBox(
-            height: 48,
-            child: ListView.separated(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
-              scrollDirection: Axis.horizontal,
-              itemCount: _filters.length,
-              separatorBuilder: (_, __) => const SizedBox(width: 8),
-              itemBuilder: (context, index) {
-                final label = _filters[index];
-                final active = _selectedCategory == label;
-                return GestureDetector(
-                  onTap: () => setState(() => _selectedCategory = label),
-                  child: Container(
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
-                    decoration: BoxDecoration(
-                      color: active ? AppTheme.brandBlue : AppTheme.surfaceDark,
-                      borderRadius: BorderRadius.circular(20),
-                      border: Border.all(
-                        color: active ? AppTheme.brandBlue : AppTheme.cardBorder,
-                      ),
-                    ),
-                    child: Center(
-                      child: Text(
-                        label,
-                        style: TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w600,
-                          color: active ? Colors.white : AppTheme.textSecondary,
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Center(
+                      child: Container(
+                        width: 40,
+                        height: 4,
+                        decoration: BoxDecoration(
+                          color: AppTheme.cardBorder,
+                          borderRadius: BorderRadius.circular(2),
                         ),
                       ),
                     ),
-                  ),
-                );
-              },
-            ),
-          ),
-
-          // Files Vault List
-          Expanded(
-            child: items.isEmpty
-                ? Center(
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
+                    const SizedBox(height: 14),
+                    Row(
                       children: [
-                        AppIcons.svg(
-                          AppIcons.files,
-                          size: 42,
-                          color: AppTheme.textMuted,
-                        ),
-                        const SizedBox(height: 10),
                         Text(
-                          _selectedCategory == 'All'
-                              ? 'No Received or Sent Files Yet'
-                              : 'No $_selectedCategory Files Yet',
+                          existing == null ? 'New Offline Note' : 'Edit Note',
                           style: const TextStyle(
-                            fontSize: 14.5,
-                            fontWeight: FontWeight.w600,
-                            color: AppTheme.textSecondary,
+                            fontSize: 17,
+                            fontWeight: FontWeight.w800,
+                            color: Colors.white,
                           ),
                         ),
-                        const SizedBox(height: 4),
-                        const Text(
-                          'Tap HTML Studio below to create & preview an HTML file offline',
-                          style: TextStyle(
-                            fontSize: 11.5,
-                            color: AppTheme.textMuted,
+                        const Spacer(),
+                        IconButton(
+                          tooltip: isPinned ? 'Unpin' : 'Pin to Top',
+                          onPressed: () =>
+                              setModalState(() => isPinned = !isPinned),
+                          icon: Icon(
+                            isPinned
+                                ? Icons.push_pin_rounded
+                                : Icons.push_pin_outlined,
+                            color: isPinned
+                                ? const Color(0xFFFBBF24)
+                                : AppTheme.textSecondary,
+                            size: 20,
+                          ),
+                        ),
+                        FilterChip(
+                          selected: isHtmlCode,
+                          label: const Text('HTML / Code'),
+                          labelStyle: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w700,
+                            color: isHtmlCode
+                                ? Colors.white
+                                : AppTheme.textSecondary,
+                          ),
+                          backgroundColor: AppTheme.surfaceElevated,
+                          selectedColor: AppTheme.brandBlue,
+                          onSelected: (val) =>
+                              setModalState(() => isHtmlCode = val),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 10),
+                    TextField(
+                      controller: titleCtrl,
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 15,
+                        fontWeight: FontWeight.w700,
+                      ),
+                      decoration: InputDecoration(
+                        hintText: 'Note Title (e.g. Study Notes, Wi-Fi Info, HTML Page)',
+                        hintStyle: const TextStyle(
+                            color: AppTheme.textMuted, fontSize: 13),
+                        filled: true,
+                        fillColor: AppTheme.surfaceElevated,
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(14),
+                          borderSide: BorderSide.none,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    TextField(
+                      controller: contentCtrl,
+                      maxLines: 8,
+                      minLines: 5,
+                      onChanged: (val) {
+                        if (!isHtmlCode && _looksLikeHtml(val)) {
+                          setModalState(() => isHtmlCode = true);
+                        }
+                      },
+                      style: TextStyle(
+                        color: Colors.white,
+                        fontSize: 13.5,
+                        fontFamily: isHtmlCode ? 'monospace' : null,
+                      ),
+                      decoration: InputDecoration(
+                        hintText:
+                            'Write your offline note, checklist, or paste HTML/CSS/JS code here...',
+                        hintStyle: const TextStyle(
+                            color: AppTheme.textMuted, fontSize: 13),
+                        filled: true,
+                        fillColor: AppTheme.surfaceElevated,
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(14),
+                          borderSide: BorderSide.none,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 14),
+                    Row(
+                      children: [
+                        if (isHtmlCode || _looksLikeHtml(contentCtrl.text))
+                          Expanded(
+                            child: OutlinedButton.icon(
+                              onPressed: () async { final code = contentCtrl.text.trim();
+                                if (code.isEmpty) return;
+                                await _launchHtmlPreview(
+                                  titleCtrl.text.trim().isEmpty
+                                      ? 'HTML Live Preview'
+                                      : titleCtrl.text.trim(),
+                                  code,
+                                );
+                              },
+                              style: OutlinedButton.styleFrom(
+                                foregroundColor: const Color(0xFF38BDF8),
+                                side: const BorderSide(
+                                    color: Color(0xFF38BDF8)),
+                                padding:
+                                    const EdgeInsets.symmetric(vertical: 13),
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(14),
+                                ),
+                              ),
+                              icon: const Icon(Icons.play_arrow_rounded,
+                                  size: 18),
+                              label: const Text(
+                                'Run HTML',
+                                style: TextStyle(
+                                    fontSize: 13, fontWeight: FontWeight.w700),
+                              ),
+                            ),
+                          ),
+                        if (isHtmlCode || _looksLikeHtml(contentCtrl.text))
+                          const SizedBox(width: 10),
+                        Expanded(
+                          flex: 2,
+                          child: ElevatedButton.icon(
+                            onPressed: () async {
+                              final title = titleCtrl.text.trim().isEmpty
+                                  ? 'Quick Note'
+                                  : titleCtrl.text.trim();
+                              final body = contentCtrl.text.trim();
+                              if (body.isEmpty) return;
+
+                              final note = AirLinkNote(
+                                id: existing?.id ??
+                                    DateTime.now()
+                                        .millisecondsSinceEpoch
+                                        .toString(),
+                                title: title,
+                                content: body,
+                                isPinned: isPinned,
+                                isHtmlCode:
+                                    isHtmlCode || _looksLikeHtml(body),
+                                updatedAt: DateTime.now(),
+                              );
+
+                              setState(() {
+                                _notes.removeWhere((n) => n.id == note.id);
+                                _notes.insert(0, note);
+                              });
+                              await _saveNotes();
+                              if (ctx.mounted) Navigator.pop(ctx);
+                            },
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: AppTheme.brandBlue,
+                              foregroundColor: Colors.white,
+                              padding: const EdgeInsets.symmetric(vertical: 13),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(14),
+                              ),
+                            ),
+                            icon: const Icon(Icons.save_rounded, size: 18),
+                            label: const Text(
+                              'Save Note Offline',
+                              style: TextStyle(
+                                  fontSize: 13.5, fontWeight: FontWeight.w700),
+                            ),
                           ),
                         ),
                       ],
                     ),
-                  )
-                : ListView.separated(
-                    padding: const EdgeInsets.fromLTRB(16, 8, 16, 86),
-                    itemCount: items.length,
-                    separatorBuilder: (_, __) => const SizedBox(height: 10),
-                    itemBuilder: (context, index) {
-                      final rec = items[index];
-                      final color = _colorForCategory(rec.category, rec.fileName);
-                      final isHtml = _isCodeOrHtml(rec.fileName);
+                  ],
+                ),
+              ),
+            );
+          },
+        );
+      },
+    );
+  }
 
-                      return InkWell(
-                        onTap: () => _openRecord(rec),
-                        borderRadius: BorderRadius.circular(14),
-                        child: Container(
-                          padding: const EdgeInsets.all(13),
-                          decoration: AppTheme.cardDecoration(radius: 14),
-                          child: Row(
-                            children: [
-                              Container(
-                                width: 42,
-                                height: 42,
-                                decoration: BoxDecoration(
-                                  color: color.withValues(alpha: 0.14),
-                                  borderRadius: BorderRadius.circular(11),
-                                ),
-                                child: Center(
-                                  child: AppIcons.svg(
-                                    _iconForCategory(rec.category, rec.fileName),
-                                    size: 20,
-                                    color: color,
-                                  ),
-                                ),
-                              ),
-                              const SizedBox(width: 12),
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(
-                                      rec.fileName,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: const TextStyle(
-                                        fontSize: 13,
-                                        fontWeight: FontWeight.w700,
-                                        color: AppTheme.textPrimary,
-                                      ),
-                                    ),
-                                    const SizedBox(height: 3),
-                                    Text(
-                                      '${TransferRecord.formatBytes(rec.fileSizeBytes)} Ã¢â‚¬Â¢ ${rec.isSent ? "Sent to" : "From"} ${rec.peerName}',
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: const TextStyle(
-                                        fontSize: 11.5,
-                                        color: AppTheme.textSecondary,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                              const SizedBox(width: 8),
-                              Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 8,
-                                  vertical: 4,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: isHtml
-                                      ? const Color(0x26EC4899)
-                                      : (rec.isSent
-                                          ? const Color(0x1F38BDF8)
-                                          : AppTheme.statusGreenBg),
-                                  borderRadius: BorderRadius.circular(8),
-                                ),
-                                child: Text(
-                                  isHtml
-                                      ? 'PREVIEW'
-                                      : (rec.isSent ? 'SENT' : 'SAVED'),
-                                  style: TextStyle(
-                                    fontSize: 10,
-                                    fontWeight: FontWeight.w700,
-                                    color: isHtml
-                                        ? const Color(0xFFF472B6)
-                                        : (rec.isSent
-                                            ? const Color(0xFF38BDF8)
-                                            : AppTheme.statusGreen),
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      );
-                    },
-                  ),
+  Future<void> _sendNoteToConnectedPeer(AirLinkNote note) async {
+    if (!_p2p.isConnected) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Connect to a device on Radar or QR first to send this note!',
+            style: TextStyle(color: Colors.white),
           ),
+          backgroundColor: Color(0xFF1E293B),
+        ),
+      );
+      return;
+    }
+
+    if (note.isHtmlCode) {
+      final safeName = note.title
+          .replaceAll(RegExp(r'[^a-zA-Z0-9_\-]'), '_')
+          .toLowerCase();
+      final payload =
+          '::AIRLINK_FILE::${safeName.isEmpty ? 'note' : safeName}.html::${note.content}';
+      await _p2p.sendChatMessage(payload);
+    } else {
+      await _p2p.sendChatMessage('Ã°Å¸â€œÂ *${note.title}*\n${note.content}');
+    }
+
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          'Sent "${note.title}" to ${_p2p.connectedPeerName ?? 'Peer'}',
+          style: const TextStyle(color: Colors.white),
+        ),
+        backgroundColor: const Color(0xFF1E293B),
+      ),
+    );
+  }
+
+  Future<void> _launchHtmlPreview(String rawTitle, String htmlCode) async {
+    final safeName = (rawTitle.trim().isEmpty ? 'airlink_preview' : rawTitle.trim())
+        .replaceAll(RegExp(r'[^a-zA-Z0-9_\-]'), '_');
+    final fileName = '$safeName.html';
+    final tempFile = File('${Directory.systemTemp.path}/$fileName');
+    await tempFile.writeAsString(htmlCode);
+    if (!mounted) return;
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => LiveHtmlPreviewPage(
+          filePath: tempFile.path,
+          fileName: fileName,
+        ),
+      ),
+    );
+  }
+  String _formatDate(DateTime dt) {
+    final h = dt.hour.toString().padLeft(2, '0');
+    final m = dt.minute.toString().padLeft(2, '0');
+    return '${dt.day}/${dt.month}/${dt.year} Ã¢â‚¬Â¢ $h:$m';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final sorted = [..._notes]..sort((a, b) {
+        if (a.isPinned != b.isPinned) return a.isPinned ? -1 : 1;
+        return b.updatedAt.compareTo(a.updatedAt);
+      });
+
+    final filtered = sorted.where((n) {
+      if (_selectedFilter == 'Pinned' && !n.isPinned) return false;
+      if (_selectedFilter == 'HTML / Code' && !n.isHtmlCode) return false;
+      if (_searchQuery.isNotEmpty) {
+        final q = _searchQuery.toLowerCase();
+        return n.title.toLowerCase().contains(q) ||
+            n.content.toLowerCase().contains(q);
+      }
+      return true;
+    }).toList();
+
+    final receivedHtmlFiles = _p2p.transferHistory
+        .where((r) =>
+            r.fileName.toLowerCase().endsWith('.html') ||
+            r.fileName.toLowerCase().endsWith('.htm'))
+        .toList();
+
+    return Scaffold(
+      appBar: AirLinkTopBar(
+        title: 'AirLink Notes',
+        actions: [
+          Padding(
+            padding: const EdgeInsets.only(right: 12),
+            child: IconButton(
+              tooltip: 'Create New Note',
+              onPressed: () => _openNoteEditor(),
+              icon: const Icon(Icons.add_circle_rounded,
+                  color: Color(0xFF38BDF8), size: 26),
+            ),
+          ),
+        ],
+      ),
+      floatingActionButton: FloatingActionButton.extended(
+        onPressed: () => _openNoteEditor(),
+        backgroundColor: AppTheme.brandBlue,
+        foregroundColor: Colors.white,
+        icon: const Icon(Icons.edit_note_rounded, size: 22),
+        label: const Text(
+          'New Note',
+          style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
+        ),
+      ),
+      body: ListView(
+        padding: const EdgeInsets.fromLTRB(16, 8, 16, 90),
+        children: [
+          // Search Bar
+          Container(
+            height: 44,
+            padding: const EdgeInsets.symmetric(horizontal: 14),
+            decoration: AppTheme.cardDecoration(radius: 14),
+            child: Row(
+              children: [
+                const Icon(Icons.search_rounded,
+                    size: 18, color: AppTheme.textMuted),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: TextField(
+                    controller: _searchCtrl,
+                    onChanged: (val) => setState(() => _searchQuery = val),
+                    style: const TextStyle(fontSize: 13, color: Colors.white),
+                    decoration: const InputDecoration(
+                      hintText: 'Search offline notes, code snippets...',
+                      hintStyle:
+                          TextStyle(fontSize: 12.5, color: AppTheme.textMuted),
+                      border: InputBorder.none,
+                      isDense: true,
+                    ),
+                  ),
+                ),
+                if (_searchQuery.isNotEmpty)
+                  GestureDetector(
+                    onTap: () {
+                      _searchCtrl.clear();
+                      setState(() => _searchQuery = '');
+                    },
+                    child: const Icon(Icons.close_rounded,
+                        size: 16, color: AppTheme.textSecondary),
+                  ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 12),
+
+          // Filter Pills
+          Row(
+            children: ['All Notes', 'Pinned', 'HTML / Code'].map((tab) {
+              final active = _selectedFilter == tab;
+              return Padding(
+                padding: const EdgeInsets.only(right: 8),
+                child: ChoiceChip(
+                  label: Text(tab),
+                  selected: active,
+                  onSelected: (_) => setState(() => _selectedFilter = tab),
+                  selectedColor: AppTheme.brandBlue,
+                  backgroundColor: AppTheme.surfaceDark,
+                  labelStyle: TextStyle(
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w700,
+                    color: active ? Colors.white : AppTheme.textSecondary,
+                  ),
+                ),
+              );
+            }).toList(),
+          ),
+          const SizedBox(height: 12),
+
+          // Notes List or Clean Empty State
+          if (filtered.isEmpty)
+            Container(
+              padding: const EdgeInsets.symmetric(vertical: 38, horizontal: 20),
+              decoration: AppTheme.cardDecoration(radius: 18),
+              child: Column(
+                children: [
+                  Container(
+                    width: 54,
+                    height: 54,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: const Color(0x1F0D6EFD),
+                      border: Border.all(
+                          color: AppTheme.brandBlue.withValues(alpha: 0.4)),
+                    ),
+                    child: const Icon(Icons.note_alt_rounded,
+                        color: Color(0xFF38BDF8), size: 28),
+                  ),
+                  const SizedBox(height: 12),
+                  const Text(
+                    'No Offline Notes Yet',
+                    style: TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w700,
+                      color: AppTheme.textPrimary,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  const Text(
+                    'Save personal notes, study points, or HTML/CSS/JS code offline and share anytime with friends.',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: AppTheme.textSecondary,
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                  ElevatedButton.icon(
+                    onPressed: () => _openNoteEditor(),
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: AppTheme.brandBlue,
+                      foregroundColor: Colors.white,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                    ),
+                    icon: const Icon(Icons.add_rounded, size: 18),
+                    label: const Text(
+                      'Create First Note',
+                      style:
+                          TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700),
+                    ),
+                  ),
+                ],
+              ),
+            )
+          else
+            ...filtered.map((note) {
+              return Container(
+                margin: const EdgeInsets.only(bottom: 10),
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(
+                  color: AppTheme.surfaceDark,
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(
+                    color: note.isPinned
+                        ? const Color(0xFFFBBF24).withValues(alpha: 0.45)
+                        : AppTheme.cardBorder,
+                  ),
+                ),
+                child: InkWell(
+                  onTap: () => _openNoteEditor(existing: note),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          if (note.isPinned)
+                            const Padding(
+                              padding: EdgeInsets.only(right: 6),
+                              child: Icon(Icons.push_pin_rounded,
+                                  size: 14, color: Color(0xFFFBBF24)),
+                            ),
+                          Expanded(
+                            child: Text(
+                              note.title,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                fontSize: 14,
+                                fontWeight: FontWeight.w700,
+                                color: AppTheme.textPrimary,
+                              ),
+                            ),
+                          ),
+                          if (note.isHtmlCode)
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 7, vertical: 2),
+                              decoration: BoxDecoration(
+                                color: const Color(0x1F38BDF8),
+                                borderRadius: BorderRadius.circular(8),
+                              ),
+                              child: const Text(
+                                'HTML',
+                                style: TextStyle(
+                                  fontSize: 10,
+                                  fontWeight: FontWeight.w800,
+                                  color: Color(0xFF38BDF8),
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        note.content,
+                        maxLines: 3,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          color: AppTheme.textSecondary,
+                          fontFamily: note.isHtmlCode ? 'monospace' : null,
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                      Row(
+                        children: [
+                          Text(
+                            _formatDate(note.updatedAt),
+                            style: const TextStyle(
+                              fontSize: 10.5,
+                              color: AppTheme.textMuted,
+                            ),
+                          ),
+                          const Spacer(),
+                          if (note.isHtmlCode)
+                            IconButton(
+                              tooltip: 'Run Live HTML',
+                              constraints: const BoxConstraints(),
+                              padding: const EdgeInsets.symmetric(horizontal: 6),
+                              onPressed: () {
+                                _launchHtmlPreview(note.title, note.content);
+                              },
+                              icon: const Icon(Icons.play_circle_fill_rounded,
+                                  size: 20, color: Color(0xFF38BDF8)),
+                            ),
+                          IconButton(
+                            tooltip: 'Copy Note',
+                            constraints: const BoxConstraints(),
+                            padding: const EdgeInsets.symmetric(horizontal: 6),
+                            onPressed: () {
+                              Clipboard.setData(
+                                  ClipboardData(text: note.content));
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                const SnackBar(
+                                  content: Text('Note copied to clipboard',
+                                      style: TextStyle(color: Colors.white)),
+                                  backgroundColor: Color(0xFF1E293B),
+                                  duration: Duration(seconds: 1),
+                                ),
+                              );
+                            },
+                            icon: const Icon(Icons.copy_rounded,
+                                size: 17, color: AppTheme.textSecondary),
+                          ),
+                          IconButton(
+                            tooltip: 'Send Offline to Peer',
+                            constraints: const BoxConstraints(),
+                            padding: const EdgeInsets.symmetric(horizontal: 6),
+                            onPressed: () => _sendNoteToConnectedPeer(note),
+                            icon: const Icon(Icons.send_rounded,
+                                size: 17, color: AppTheme.statusGreen),
+                          ),
+                          IconButton(
+                            tooltip: 'Delete Note',
+                            constraints: const BoxConstraints(),
+                            padding: const EdgeInsets.only(left: 6),
+                            onPressed: () async {
+                              setState(() {
+                                _notes.removeWhere((n) => n.id == note.id);
+                              });
+                              await _saveNotes();
+                            },
+                            icon: const Icon(Icons.delete_outline_rounded,
+                                size: 18, color: Color(0xFFF87171)),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              );
+            }),
+
+          // Received HTML/Code Snippets Section (if any were shared via Chat)
+          if (receivedHtmlFiles.isNotEmpty) ...[
+            const SizedBox(height: 16),
+            const Text(
+              'Shared HTML / Code Projects',
+              style: TextStyle(
+                fontSize: 13.5,
+                fontWeight: FontWeight.w700,
+                color: AppTheme.textPrimary,
+              ),
+            ),
+            const SizedBox(height: 8),
+            ...receivedHtmlFiles.map((rec) {
+              return Container(
+                margin: const EdgeInsets.only(bottom: 8),
+                padding: const EdgeInsets.all(12),
+                decoration: AppTheme.cardDecoration(radius: 14),
+                child: Row(
+                  children: [
+                    const Icon(Icons.code_rounded,
+                        color: Color(0xFF38BDF8), size: 22),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        rec.fileName,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600,
+                          color: Colors.white,
+                        ),
+                      ),
+                    ),
+                    TextButton(
+                      onPressed: () async {
+                        final f = File(rec.localPath);
+                        if (await f.exists() && context.mounted) {
+                          Navigator.push(
+                            context,
+                            MaterialPageRoute(
+                              builder: (_) => LiveHtmlPreviewPage(
+                                filePath: f.path,
+                                fileName: rec.fileName,
+                              ),
+                            ),
+                          );
+                        }
+                      },
+                      child: const Text(
+                        'Preview',
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                          color: Color(0xFF38BDF8),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              );
+            }),
+          ],
         ],
       ),
     );
