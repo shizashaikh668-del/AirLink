@@ -8,6 +8,7 @@ import 'package:permission_handler/permission_handler.dart';
 import 'package:record/record.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../../core/identity_manager.dart';
+import 'notification_service.dart';
 import 'sonar_ping_service.dart';
 import '../../models/chat_message.dart';
 import '../../models/transfer_record.dart';
@@ -644,6 +645,7 @@ class P2PService extends ChangeNotifier {
             final label = remoteId.isNotEmpty ? '$remoteName ($remoteId)' : remoteName;
             _connectedPeerName = label;
             _statusMessage = 'Connected: $label';
+            unawaited(NotificationService.show(title: 'AirLink Connected', body: 'Paired offline with $label', peerId: remoteId));
             if (remoteId.isNotEmpty) {
               _knownPeers[remoteId] = remoteName;
               unawaited(_persistChats());
@@ -661,6 +663,8 @@ class P2PService extends ChangeNotifier {
         if (senderAirId == IdentityManager.airLinkId) return;
 
         if (type == 'airlink_call_offer') {
+          final caller = (decoded['senderName'] as String? ?? 'Offline Peer');
+          unawaited(NotificationService.show(title: 'Incoming AirLink Voice Call', body: '$caller is calling offline...'));
           if (_callState == OfflineCallState.idle) {
             _callState = OfflineCallState.incomingRinging;
             _callPeerName = decoded['senderName'] as String? ?? 'Offline Peer';
@@ -713,6 +717,14 @@ class P2PService extends ChangeNotifier {
           _chatMessages.add(msg);
           notifyListeners();
           await _persistChats();
+          final preview = msg.text.startsWith('::AIRLINK_FILE::')
+              ? 'Sent a project/HTML file'
+              : msg.text;
+          unawaited(NotificationService.show(
+            title: 'New Message from ',
+            body: preview,
+            peerId: tid,
+          ));
 
           if (isHostMode && _host != null && _groupClients.length > 1) {
             await _host!.broadcastText(rawText);
@@ -1101,6 +1113,10 @@ class P2PService extends ChangeNotifier {
       notifyListeners();
 
       if (success) {
+        unawaited(NotificationService.show(
+          title: 'File Received • ',
+          body: 'Saved () from ',
+        ));
         await _saveHistoryRecord(
           TransferRecord(
             id: info.id,

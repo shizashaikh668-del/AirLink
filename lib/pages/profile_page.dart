@@ -10,6 +10,7 @@ import '../core/app_theme.dart';
 import '../core/identity_manager.dart';
 import '../models/transfer_record.dart';
 import '../services/offline/p2p_service.dart';
+import '../services/offline/notification_service.dart';
 import '../services/offline/sonar_ping_service.dart';
 
 class ProfilePage extends StatefulWidget {
@@ -28,7 +29,7 @@ class ProfilePage extends StatefulWidget {
 class _ProfilePageState extends State<ProfilePage> {
   final P2PService _p2p = P2PService.instance;
 
-  String _bioStatus = 'Offline P2P Ready Ã¢â‚¬Â¢ Instant Transfer';
+  String _bioStatus = 'Offline P2P Ready ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€šÃ‚Â¢ Instant Transfer';
   String _roomPin = '';
   String _avatarImagePath = '';
   bool _autoAcceptTrusted = true;
@@ -54,7 +55,7 @@ class _ProfilePageState extends State<ProfilePage> {
     if (!mounted) return;
     setState(() {
       _bioStatus = prefs.getString('airlink_bio') ??
-          'Offline P2P Ready Ã¢â‚¬Â¢ Instant Transfer';
+          'Offline P2P Ready ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€šÃ‚Â¢ Instant Transfer';
       _roomPin = prefs.getString('airlink_room_pin') ?? '';
       _avatarImagePath = prefs.getString('airlink_avatar_path') ?? '';
       _autoAcceptTrusted = prefs.getBool('airlink_auto_accept_trusted') ?? true;
@@ -774,6 +775,28 @@ class _ProfilePageState extends State<ProfilePage> {
                   ),
                   onChanged: (val) async {
                     await IdentityManager.setAutoReconnect(val);
+                    setState(() {});
+                  },
+                ),
+                const Divider(height: 1, color: AppTheme.cardBorder),
+                SwitchListTile(
+                  value: NotificationService.isEnabled,
+                  activeThumbColor: AppTheme.brandBlue,
+                  title: const Text(
+                    'System Push Notifications',
+                    style: TextStyle(
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w600,
+                      color: AppTheme.textPrimary,
+                    ),
+                  ),
+                  subtitle: const Text(
+                    'Alert on received files, messages, calls & peer connect',
+                    style: TextStyle(
+                        fontSize: 11.5, color: AppTheme.textSecondary),
+                  ),
+                  onChanged: (val) async {
+                    await NotificationService.setEnabled(val);
                     setState(() {});
                   },
                 ),
