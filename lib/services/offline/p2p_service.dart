@@ -109,6 +109,7 @@ class P2PService extends ChangeNotifier {
   OfflineCallState _callState = OfflineCallState.idle;
   String _callPeerName = '';
   bool _isMicMuted = false;
+  bool _isSpeakerOn = true;
   int _callSeconds = 0;
   Timer? _callTimer;
   AudioRecorder? _recorder;
@@ -153,6 +154,7 @@ class P2PService extends ChangeNotifier {
   OfflineCallState get callState => _callState;
   String get callPeerName => _callPeerName;
   bool get isMicMuted => _isMicMuted;
+  bool get isSpeakerOn => _isSpeakerOn;
   int get callSeconds => _callSeconds;
 
   String get _advertisedLabel =>
@@ -901,6 +903,7 @@ class P2PService extends ChangeNotifier {
     _callState = OfflineCallState.outgoingRinging;
     _callPeerName = _connectedPeerName ?? 'Offline Peer';
     _isMicMuted = false;
+    _isSpeakerOn = true;
     _callSeconds = 0;
     notifyListeners();
 
@@ -938,6 +941,11 @@ class P2PService extends ChangeNotifier {
     notifyListeners();
   }
 
+  void toggleSpeaker() {
+    _isSpeakerOn = !_isSpeakerOn;
+    notifyListeners();
+  }
+
   Future<void> _startActiveAudioSession() async {
     _callState = OfflineCallState.connected;
     _callSeconds = 0;
@@ -966,6 +974,9 @@ class P2PService extends ChangeNotifier {
             encoder: AudioEncoder.pcm16bits,
             sampleRate: _sampleRate,
             numChannels: 1,
+            echoCancel: true,
+            noiseSuppress: true,
+            autoGain: true,
           ),
         );
 
@@ -1024,6 +1035,7 @@ class P2PService extends ChangeNotifier {
     _callPeerName = '';
     _callSeconds = 0;
     _isMicMuted = false;
+    _isSpeakerOn = true;
     notifyListeners();
   }
 
