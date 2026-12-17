@@ -8,6 +8,7 @@ import 'package:permission_handler/permission_handler.dart';
 import 'package:record/record.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../../core/airlink_crypto.dart';
+import '../online/relay_service.dart';
 import '../../core/identity_manager.dart';
 import 'notification_service.dart';
 import 'sonar_ping_service.dart';
@@ -203,6 +204,7 @@ class P2PService extends ChangeNotifier {
           _peerAvatarPaths[pid] = savedAvatar;
         }
       }
+      unawaited(RelayService.instance.init());
       unawaited(_ensureFastTcpReceiverServer());
       _startAutoReconnectWatchdog();
       notifyListeners();
