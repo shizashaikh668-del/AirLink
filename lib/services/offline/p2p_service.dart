@@ -23,6 +23,8 @@ class ActiveTransferTask {
   double progress;
   double speedMBps;
   String status;
+  bool isPaused;
+  int transferredBytes;
 
   ActiveTransferTask({
     required this.id,
@@ -32,6 +34,8 @@ class ActiveTransferTask {
     this.progress = 0.0,
     this.speedMBps = 0.0,
     this.status = 'Preparing...',
+    this.isPaused = false,
+    this.transferredBytes = 0,
   });
 }
 
@@ -61,6 +65,27 @@ class P2PService extends ChangeNotifier {
   final List<BleDiscoveredDevice> _discoveredDevices = [];
   final Set<String> _announcedRadarAddresses = {};
   final Set<String> _notifiedSessionKeys = {};
+  final Set<String> _pausedTaskIds = {};
+
+  void pauseTransfer(String taskId) {
+    _pausedTaskIds.add(taskId);
+    final idx = _activeTasks.indexWhere((t) => t.id == taskId);
+    if (idx != -1) {
+      _activeTasks[idx].isPaused = true;
+      _activeTasks[idx].status = 'Paused';
+      notifyListeners();
+    }
+  }
+
+  void resumeTransfer(String taskId) {
+    _pausedTaskIds.remove(taskId);
+    final idx = _activeTasks.indexWhere((t) => t.id == taskId);
+    if (idx != -1) {
+      _activeTasks[idx].isPaused = false;
+      _activeTasks[idx].status = 'Resuming...';
+      notifyListeners();
+    }
+  }
   final Map<String, String> _peerAvatarPaths = {};
   ServerSocket? _tcpFileServer;
   String? _remoteStreamIp;
@@ -1322,11 +1347,18 @@ class P2PService extends ChangeNotifier {
 
           final saveDir = await _resolveSaveDirectory();
           savedPath = '$saveDir/$fileName';
+          final resumeOffset = (meta['offset'] as num? ?? 0).toInt();
           final outFile = File(savedPath);
-          if (await outFile.exists()) {
-            await outFile.delete();
+          if (resumeOffset > 0 && await outFile.exists()) {
+            raf = await outFile.open(mode: FileMode.writeOnlyAppend);
+            await raf.setPosition(resumeOffset);
+            receivedBytes = resumeOffset;
+          } else {
+            if (await outFile.exists()) {
+              await outFile.delete();
+            }
+            raf = await outFile.open(mode: FileMode.writeOnly);
           }
-          raf = await outFile.open(mode: FileMode.writeOnly);
 
           task = ActiveTransferTask(
             id: transferId,
@@ -1428,26 +1460,35 @@ class P2PService extends ChangeNotifier {
       );
       socket.setOption(SocketOption.tcpNoDelay, true);
 
+      final resumeOffset = task.transferredBytes.clamp(0, task.totalBytes);
       final header = jsonEncode({
         'id': task.id,
         'name': task.fileName,
         'size': task.totalBytes,
+        'offset': resumeOffset,
       });
       socket.add(utf8.encode('$header\n'));
 
       raf = await file.open(mode: FileMode.read);
+      if (resumeOffset > 0) {
+        await raf.setPosition(resumeOffset);
+      }
       const int chunkSize = 1024 * 1024; // 1 MB chunks for 3-4GB+ movies
       final buffer = Uint8List(chunkSize);
-      int sentBytes = 0;
-      int lastSpeedBytes = 0;
+      int sentBytes = resumeOffset;
+      int lastSpeedBytes = resumeOffset;
       final stopwatch = Stopwatch()..start();
 
       while (true) {
+        while (_pausedTaskIds.contains(task.id)) {
+          await Future.delayed(const Duration(milliseconds: 250));
+        }
         final bytesRead = await raf.readInto(buffer);
         if (bytesRead <= 0) break;
 
         socket.add(bytesRead == chunkSize ? buffer : buffer.sublist(0, bytesRead));
         sentBytes += bytesRead;
+        task.transferredBytes = sentBytes;
 
         if (sentBytes % (4 * 1024 * 1024) == 0) {
           await socket.flush();
