@@ -34,7 +34,13 @@ class NotificationService {
     required String title,
     required String body,
     String? peerId,
+    bool playAlertSound = false,
   }) async {
+    if (playAlertSound) {
+      try {
+        await SystemSound.play(SystemSoundType.alert);
+      } catch (_) {}
+    }
     if (!isEnabled || !Platform.isAndroid) return;
     try {
       if (peerId != null && peerId.isNotEmpty) {

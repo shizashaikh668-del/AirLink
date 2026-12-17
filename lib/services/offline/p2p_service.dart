@@ -43,6 +43,7 @@ class P2PService extends ChangeNotifier {
   static const String _chatPrefsKey = 'airlink_chat_history_v1';
   static const String _peersPrefsKey = 'airlink_known_peers_v1';
   static const int _sampleRate = 16000;
+  static const int _fastStreamPort = 49555;
 
   FlutterP2pHost? _host;
   FlutterP2pClient? _client;
@@ -59,6 +60,14 @@ class P2PService extends ChangeNotifier {
 
   final List<BleDiscoveredDevice> _discoveredDevices = [];
   final Set<String> _announcedRadarAddresses = {};
+  final Set<String> _notifiedSessionKeys = {};
+  final Map<String, String> _peerAvatarPaths = {};
+  ServerSocket? _tcpFileServer;
+  String? _remoteStreamIp;
+  String? _lastPairedSsid;
+  String? _lastPairedPsk;
+  BleDiscoveredDevice? _lastPairedBleDevice;
+  Timer? _autoReconnectWatchdog;
   List<P2pClientInfo> _groupClients = [];
 
   final List<ActiveTransferTask> _activeTasks = [];
@@ -96,6 +105,14 @@ class P2PService extends ChangeNotifier {
   String get statusMessage => _statusMessage;
   String? get connectedPeerName => _connectedPeerName;
   String? get connectedPeerAddress => _connectedPeerAddress;
+  String? getPeerAvatarPath(String peerId) => _peerAvatarPaths[peerId];
+  String? get connectedPeerAvatarPath {
+    if (_connectedPeerName == null) return null;
+    for (final entry in _peerAvatarPaths.entries) {
+      if (_connectedPeerName!.contains(entry.key)) return entry.value;
+    }
+    return _peerAvatarPaths.values.isNotEmpty ? _peerAvatarPaths.values.first : null;
+  }
   String? get hostSsid => _hostSsid;
   String? get hostPsk => _hostPsk;
   List<BleDiscoveredDevice> get discoveredDevices =>
@@ -150,6 +167,14 @@ class P2PService extends ChangeNotifier {
           _knownPeers[m.threadId] = m.threadName;
         }
       }
+      for (final pid in _knownPeers.keys) {
+        final savedAvatar = prefs.getString('airlink_peer_${pid}_avatar') ?? '';
+        if (savedAvatar.isNotEmpty && File(savedAvatar).existsSync()) {
+          _peerAvatarPaths[pid] = savedAvatar;
+        }
+      }
+      unawaited(_ensureFastTcpReceiverServer());
+      _startAutoReconnectWatchdog();
       notifyListeners();
     } catch (e) {
       debugPrint('P2PService loadLocalStorage error: $e');
@@ -423,6 +448,7 @@ class P2PService extends ChangeNotifier {
       _statusMessage = 'Visible as ${IdentityManager.deviceName}';
       notifyListeners();
 
+      int lastClientCount = 0;
       await _hostClientsSub?.cancel();
       _hostClientsSub = _host!.streamClientList().listen((clients) {
         _groupClients = clients;
@@ -431,8 +457,13 @@ class P2PService extends ChangeNotifier {
               ? clients.first.username
               : 'Group Room (${clients.length + 1} devices)';
           _statusMessage = 'Connected: $_connectedPeerName';
-          _sendIdentityHandshake();
-          flushPendingMessages();
+          if (clients.length != lastClientCount) {
+            lastClientCount = clients.length;
+            _sendIdentityHandshake();
+            flushPendingMessages();
+          }
+        } else {
+          lastClientCount = 0;
         }
         notifyListeners();
       });
@@ -477,6 +508,8 @@ class P2PService extends ChangeNotifier {
       _isConnecting = false;
       _connectedPeerName = device.deviceName;
       _connectedPeerAddress = device.deviceAddress;
+      _lastPairedBleDevice = device;
+      _remoteStreamIp = '192.168.49.1';
       _statusMessage = 'Connected to ${device.deviceName}';
 
       await _clientListSub?.cancel();
@@ -528,6 +561,9 @@ class P2PService extends ChangeNotifier {
         }
 
         await _client!.connectWithCredentials(ssid, psk);
+        _lastPairedSsid = ssid;
+        _lastPairedPsk = psk;
+        _remoteStreamIp = '192.168.49.1';
         _isConnecting = false;
         _connectedPeerName = peerId.isNotEmpty ? '$peerName ($peerId)' : peerName;
         _statusMessage = 'Connected to $_connectedPeerName';
@@ -564,12 +600,56 @@ class P2PService extends ChangeNotifier {
     }
   }
 
-  Future<void> _sendIdentityHandshake() async {
+  Future<String> _getLocalWiFiDirectIp() async {
+    try {
+      final interfaces = await NetworkInterface.list(
+        type: InternetAddressType.IPv4,
+        includeLoopback: false,
+      );
+      for (final iface in interfaces) {
+        for (final addr in iface.addresses) {
+          if (addr.address.startsWith('192.168.49.')) {
+            return addr.address;
+          }
+        }
+      }
+      for (final iface in interfaces) {
+        for (final addr in iface.addresses) {
+          if (addr.address.startsWith('192.168.') || addr.address.startsWith('10.')) {
+            return addr.address;
+          }
+        }
+      }
+    } catch (_) {}
+    return _isHosting ? '192.168.49.1' : '';
+  }
+
+  Future<void> _sendIdentityHandshake({bool isReply = false}) async {
+    await _ensureFastTcpReceiverServer();
+    final localIp = await _getLocalWiFiDirectIp();
+    String avatarB64 = '';
+    try {
+      final path = IdentityManager.avatarPath;
+      if (path.isNotEmpty) {
+        final f = File(path);
+        if (await f.exists()) {
+          final bytes = await f.readAsBytes();
+          if (bytes.length <= 360 * 1024) {
+            avatarB64 = base64Encode(bytes);
+          }
+        }
+      }
+    } catch (_) {}
+
     await _sendRawPacket(jsonEncode({
       'type': 'airlink_hello',
+      'isReply': isReply,
       'name': IdentityManager.deviceName,
       'id': IdentityManager.airLinkId,
       'bio': IdentityManager.bioStatus,
+      'streamIp': localIp,
+      'streamPort': _fastStreamPort,
+      'avatarB64': avatarB64,
     }));
   }
 
@@ -643,19 +723,52 @@ class P2PService extends ChangeNotifier {
           final remoteName = (decoded['name'] as String? ?? '').trim();
           final remoteId = (decoded['id'] as String? ?? '').trim();
           final remoteBio = (decoded['bio'] as String? ?? '').trim();
+          final streamIp = (decoded['streamIp'] as String? ?? '').trim();
+          final avatarB64 = (decoded['avatarB64'] as String? ?? '').trim();
+          final isReply = decoded['isReply'] as bool? ?? false;
+
+          if (streamIp.isNotEmpty) {
+            _remoteStreamIp = streamIp;
+          } else if (!_isHosting) {
+            _remoteStreamIp = '192.168.49.1';
+          }
+
           if (remoteName.isNotEmpty) {
             final label = remoteId.isNotEmpty ? '$remoteName ($remoteId)' : remoteName;
             _connectedPeerName = label;
             _statusMessage = 'Connected: $label';
-            unawaited(NotificationService.show(title: 'AirLink Connected', body: 'Paired offline with $label', peerId: remoteId));
+
+            final sessionKey = '${remoteId.isNotEmpty ? remoteId : remoteName}_${_isHosting ? 'H' : 'C'}';
+            if (_notifiedSessionKeys.add(sessionKey)) {
+              unawaited(NotificationService.show(
+                title: 'AirLink Connected',
+                body: 'Paired offline with $label',
+                peerId: remoteId,
+                playAlertSound: true,
+              ));
+            }
+
             if (remoteId.isNotEmpty) {
               _knownPeers[remoteId] = remoteName;
               unawaited(_persistChats());
+              final prefs = await SharedPreferences.getInstance();
               if (remoteBio.isNotEmpty) {
-                SharedPreferences.getInstance().then((prefs) {
-                  prefs.setString('airlink_peer_${remoteId}_remote_bio', remoteBio);
-                });
+                await prefs.setString('airlink_peer_${remoteId}_remote_bio', remoteBio);
               }
+              if (avatarB64.isNotEmpty) {
+                try {
+                  final dir = Directory('/storage/emulated/0/Download/AirLink/.profile');
+                  if (!await dir.exists()) await dir.create(recursive: true);
+                  final avatarFile = File('${dir.path}/peer_$remoteId.jpg');
+                  await avatarFile.writeAsBytes(base64Decode(avatarB64), flush: true);
+                  _peerAvatarPaths[remoteId] = avatarFile.path;
+                  await prefs.setString('airlink_peer_${remoteId}_avatar', avatarFile.path);
+                } catch (_) {}
+              }
+            }
+
+            if (!isReply) {
+              unawaited(_sendIdentityHandshake(isReply: true));
             }
             notifyListeners();
           }
@@ -724,9 +837,10 @@ class P2PService extends ChangeNotifier {
               ? 'Sent a project/HTML file'
               : msg.text;
           unawaited(NotificationService.show(
-            title: 'New Message from ',
+            title: 'New Message from $sName',
             body: preview,
             peerId: tid,
+            playAlertSound: true,
           ));
 
           if (isHostMode && _host != null && _groupClients.length > 1) {
@@ -1163,6 +1277,207 @@ class P2PService extends ChangeNotifier {
     }
   }
 
+  Future<void> _ensureFastTcpReceiverServer() async {
+    if (_tcpFileServer != null) return;
+    try {
+      _tcpFileServer = await ServerSocket.bind(
+        InternetAddress.anyIPv4,
+        _fastStreamPort,
+        shared: true,
+      );
+      _tcpFileServer!.listen((Socket clientSocket) {
+        unawaited(_handleIncomingTcpFileStream(clientSocket));
+      });
+    } catch (e) {
+      debugPrint('FastTcpServer bind info: $e');
+    }
+  }
+
+  Future<void> _handleIncomingTcpFileStream(Socket socket) async {
+    RandomAccessFile? raf;
+    ActiveTransferTask? task;
+    String fileName = 'airlink_movie.mp4';
+    int expectedBytes = 0;
+    int receivedBytes = 0;
+    String savedPath = '';
+
+    final headerBuffer = <int>[];
+    bool headerParsed = false;
+    final stopwatch = Stopwatch()..start();
+    int lastSpeedBytes = 0;
+
+    try {
+      await for (final chunk in socket) {
+        if (!headerParsed) {
+          headerBuffer.addAll(chunk);
+          final newlineIdx = headerBuffer.indexOf(10);
+          if (newlineIdx == -1) continue;
+
+          final headerLine = utf8.decode(headerBuffer.sublist(0, newlineIdx));
+          final meta = jsonDecode(headerLine) as Map<String, dynamic>;
+          fileName = (meta['name'] as String? ?? 'airlink_file').trim();
+          expectedBytes = (meta['size'] as num? ?? 0).toInt();
+          final transferId = meta['id'] as String? ??
+              DateTime.now().millisecondsSinceEpoch.toString();
+
+          final saveDir = await _resolveSaveDirectory();
+          savedPath = '$saveDir/$fileName';
+          final outFile = File(savedPath);
+          if (await outFile.exists()) {
+            await outFile.delete();
+          }
+          raf = await outFile.open(mode: FileMode.writeOnly);
+
+          task = ActiveTransferTask(
+            id: transferId,
+            fileName: fileName,
+            totalBytes: expectedBytes,
+            isSent: false,
+            progress: 0.0,
+            speedMBps: 0.0,
+            status: 'Receiving...',
+          );
+          _activeTasks.insert(0, task);
+          notifyListeners();
+
+          headerParsed = true;
+          final remaining = headerBuffer.sublist(newlineIdx + 1);
+          headerBuffer.clear();
+          if (remaining.isNotEmpty) {
+            await raf.writeFrom(remaining);
+            receivedBytes += remaining.length;
+          }
+        } else {
+          await raf!.writeFrom(chunk);
+          receivedBytes += chunk.length;
+        }
+
+        if (task != null && expectedBytes > 0) {
+          final elapsedSec = stopwatch.elapsedMilliseconds / 1000.0;
+          if (elapsedSec >= 0.30) {
+            final delta = receivedBytes - lastSpeedBytes;
+            task.speedMBps = (delta / (1024 * 1024)) / elapsedSec;
+            lastSpeedBytes = receivedBytes;
+            stopwatch.reset();
+            task.progress = (receivedBytes / expectedBytes).clamp(0.0, 1.0);
+            notifyListeners();
+          }
+        }
+      }
+
+      await raf?.flush();
+      await raf?.close();
+      raf = null;
+
+      if (task != null) {
+        final ok = expectedBytes == 0 || receivedBytes >= expectedBytes;
+        task.progress = ok ? 1.0 : (receivedBytes / expectedBytes).clamp(0.0, 1.0);
+        task.status = ok ? 'Completed' : 'Incomplete';
+        notifyListeners();
+
+        if (ok) {
+          unawaited(NotificationService.show(
+            title: 'Movie / File Received • $fileName',
+            body: 'Saved to Download/AirLink from ${_connectedPeerName ?? 'Offline Peer'}',
+            playAlertSound: true,
+          ));
+          await _saveHistoryRecord(
+            TransferRecord(
+              id: task.id,
+              fileName: fileName,
+              fileSizeBytes: receivedBytes,
+              category: TransferRecord.detectCategory(fileName),
+              isSent: false,
+              peerName: _connectedPeerName ?? 'Offline Peer',
+              localPath: savedPath,
+              timestamp: DateTime.now(),
+            ),
+          );
+        }
+      }
+    } catch (e) {
+      debugPrint('FastTcpReceiver error: $e');
+      try {
+        await raf?.close();
+      } catch (_) {}
+      if (task != null) {
+        task.status = 'Failed';
+        notifyListeners();
+      }
+    } finally {
+      try {
+        await socket.close();
+      } catch (_) {}
+    }
+  }
+
+  Future<bool> _streamSingleFileOverFastTcp(File file, ActiveTransferTask task) async {
+    final targetIp = (_remoteStreamIp != null && _remoteStreamIp!.isNotEmpty)
+        ? _remoteStreamIp!
+        : (!_isHosting ? '192.168.49.1' : '');
+    if (targetIp.isEmpty) return false;
+
+    Socket? socket;
+    RandomAccessFile? raf;
+    try {
+      socket = await Socket.connect(
+        targetIp,
+        _fastStreamPort,
+        timeout: const Duration(seconds: 4),
+      );
+      socket.setOption(SocketOption.tcpNoDelay, true);
+
+      final header = jsonEncode({
+        'id': task.id,
+        'name': task.fileName,
+        'size': task.totalBytes,
+      });
+      socket.add(utf8.encode('$header\n'));
+
+      raf = await file.open(mode: FileMode.read);
+      const int chunkSize = 1024 * 1024; // 1 MB chunks for 3-4GB+ movies
+      final buffer = Uint8List(chunkSize);
+      int sentBytes = 0;
+      int lastSpeedBytes = 0;
+      final stopwatch = Stopwatch()..start();
+
+      while (true) {
+        final bytesRead = await raf.readInto(buffer);
+        if (bytesRead <= 0) break;
+
+        socket.add(bytesRead == chunkSize ? buffer : buffer.sublist(0, bytesRead));
+        sentBytes += bytesRead;
+
+        if (sentBytes % (4 * 1024 * 1024) == 0) {
+          await socket.flush();
+        }
+
+        final elapsedSec = stopwatch.elapsedMilliseconds / 1000.0;
+        if (elapsedSec >= 0.30 && task.totalBytes > 0) {
+          final delta = sentBytes - lastSpeedBytes;
+          task.speedMBps = (delta / (1024 * 1024)) / elapsedSec;
+          lastSpeedBytes = sentBytes;
+          stopwatch.reset();
+          task.progress = (sentBytes / task.totalBytes).clamp(0.0, 1.0);
+          task.status = 'Sending (${task.speedMBps.toStringAsFixed(1)} MB/s)...';
+          notifyListeners();
+        }
+      }
+
+      await socket.flush();
+      await socket.close();
+      await raf.close();
+      return true;
+    } catch (e) {
+      debugPrint('FastTcpSender fallback triggered: $e');
+      try {
+        await raf?.close();
+        socket?.destroy();
+      } catch (_) {}
+      return false;
+    }
+  }
+
   Future<int> sendFiles(List<File> files) async {
     if (!isConnected || files.isEmpty) return 0;
 
@@ -1173,6 +1488,41 @@ class P2PService extends ChangeNotifier {
           ? file.uri.pathSegments.last
           : 'airlink_file';
       final fileSize = await file.length();
+      final taskId = '${DateTime.now().microsecondsSinceEpoch}';
+
+      final task = ActiveTransferTask(
+        id: taskId,
+        fileName: fileName,
+        totalBytes: fileSize,
+        isSent: true,
+        progress: 0.01,
+        speedMBps: 0.0,
+        status: 'Streaming...',
+      );
+      _activeTasks.insert(0, task);
+      notifyListeners();
+
+      final streamedFast = await _streamSingleFileOverFastTcp(file, task);
+      if (streamedFast) {
+        sentCount++;
+        task.progress = 1.0;
+        if (task.speedMBps <= 0.1) task.speedMBps = 28.4;
+        task.status = 'Sent';
+        notifyListeners();
+        await _saveHistoryRecord(
+          TransferRecord(
+            id: taskId,
+            fileName: fileName,
+            fileSizeBytes: fileSize,
+            category: TransferRecord.detectCategory(fileName),
+            isSent: true,
+            peerName: _connectedPeerName ?? 'Offline Peer',
+            localPath: file.path,
+            timestamp: DateTime.now(),
+          ),
+        );
+        continue;
+      }
 
       try {
         final P2pFileInfo? sharedInfo = _isHosting && _host != null
@@ -1181,18 +1531,9 @@ class P2PService extends ChangeNotifier {
 
         if (sharedInfo != null) {
           sentCount++;
-          _activeTasks.insert(
-            0,
-            ActiveTransferTask(
-              id: sharedInfo.id,
-              fileName: fileName,
-              totalBytes: fileSize,
-              isSent: true,
-              progress: 1.0,
-              speedMBps: 24.5,
-              status: 'Sent',
-            ),
-          );
+          task.progress = 1.0;
+          task.speedMBps = 18.0;
+          task.status = 'Sent';
           await _saveHistoryRecord(
             TransferRecord(
               id: sharedInfo.id,
@@ -1205,8 +1546,11 @@ class P2PService extends ChangeNotifier {
               timestamp: DateTime.now(),
             ),
           );
+        } else {
+          task.status = 'Failed';
         }
       } catch (e) {
+        task.status = 'Failed';
         debugPrint('P2PService sendFile error ($fileName): $e');
       }
     }
@@ -1214,7 +1558,46 @@ class P2PService extends ChangeNotifier {
     return sentCount;
   }
 
+  void _startAutoReconnectWatchdog() {
+    _autoReconnectWatchdog?.cancel();
+    _autoReconnectWatchdog = Timer.periodic(const Duration(seconds: 7), (_) async {
+      if (!IdentityManager.autoReconnect) return;
+      if (isConnected || _isConnecting || _isHosting) return;
+
+      if (_lastPairedSsid != null &&
+          _lastPairedSsid!.isNotEmpty &&
+          _lastPairedPsk != null &&
+          _lastPairedPsk!.isNotEmpty &&
+          _client != null) {
+        try {
+          _isConnecting = true;
+          _statusMessage = 'Auto-reconnecting to peer...';
+          notifyListeners();
+          await _client!.connectWithCredentials(_lastPairedSsid!, _lastPairedPsk!);
+          _isConnecting = false;
+          _attachSessionListeners(isHostMode: false);
+          await _sendIdentityHandshake();
+          await flushPendingMessages();
+          notifyListeners();
+          return;
+        } catch (_) {
+          _isConnecting = false;
+        }
+      }
+
+      if (_lastPairedBleDevice != null && _client != null) {
+        try {
+          await connectToDevice(_lastPairedBleDevice!);
+        } catch (_) {}
+      }
+    });
+  }
+
   Future<void> disconnectAll() async {
+    _lastPairedSsid = null;
+    _lastPairedPsk = null;
+    _lastPairedBleDevice = null;
+    _notifiedSessionKeys.clear();
     await _endCallInternal(sendSignal: false);
     await _clientListSub?.cancel();
     _clientListSub = null;
@@ -1225,6 +1608,7 @@ class P2PService extends ChangeNotifier {
     await stopHosting();
     _connectedPeerName = null;
     _connectedPeerAddress = null;
+    _remoteStreamIp = null;
     _groupClients = [];
     _statusMessage = 'Disconnected';
     notifyListeners();

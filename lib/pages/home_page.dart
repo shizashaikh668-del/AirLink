@@ -1,3 +1,4 @@
+import 'dart:io';
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import '../components/inline_media_browser.dart';
@@ -131,17 +132,31 @@ class _HomePageState extends State<HomePage>
                 ),
               ),
               const SizedBox(height: 18),
-              CircleAvatar(
-                radius: 28,
-                backgroundColor: const Color(0x260D6EFD),
-                child: Text(
-                  _initialsFor(device.deviceName),
-                  style: const TextStyle(
-                    fontSize: 18,
-                    fontWeight: FontWeight.w800,
-                    color: Color(0xFF60A5FA),
-                  ),
-                ),
+              Builder(
+                builder: (_) {
+                  String dpPath = '';
+                  final idMatch = RegExp(r'AIR-[A-Z0-9\-]+')
+                      .firstMatch(device.deviceName);
+                  if (idMatch != null) {
+                    dpPath = _p2p.getPeerAvatarPath(idMatch.group(0)!) ?? '';
+                  }
+                  final hasDp = dpPath.isNotEmpty && File(dpPath).existsSync();
+                  return CircleAvatar(
+                    radius: 28,
+                    backgroundColor: const Color(0x260D6EFD),
+                    backgroundImage: hasDp ? FileImage(File(dpPath)) : null,
+                    child: hasDp
+                        ? null
+                        : Text(
+                            _initialsFor(device.deviceName),
+                            style: const TextStyle(
+                              fontSize: 18,
+                              fontWeight: FontWeight.w800,
+                              color: Color(0xFF60A5FA),
+                            ),
+                          ),
+                  );
+                },
               ),
               const SizedBox(height: 12),
               Text(
@@ -790,17 +805,29 @@ class _HomePageState extends State<HomePage>
                     ),
                     child: Row(
                       children: [
-                        CircleAvatar(
-                          radius: 20,
-                          backgroundColor: const Color(0x1F22C55E),
-                          child: Text(
-                            _initialsFor(thread.peerName),
-                            style: const TextStyle(
-                              fontSize: 13,
-                              fontWeight: FontWeight.w700,
-                              color: AppTheme.statusGreen,
-                            ),
-                          ),
+                        Builder(
+                          builder: (_) {
+                            final dpPath =
+                                _p2p.getPeerAvatarPath(thread.peerId) ?? '';
+                            final hasDp =
+                                dpPath.isNotEmpty && File(dpPath).existsSync();
+                            return CircleAvatar(
+                              radius: 20,
+                              backgroundColor: const Color(0x1F22C55E),
+                              backgroundImage:
+                                  hasDp ? FileImage(File(dpPath)) : null,
+                              child: hasDp
+                                  ? null
+                                  : Text(
+                                      _initialsFor(thread.peerName),
+                                      style: const TextStyle(
+                                        fontSize: 13,
+                                        fontWeight: FontWeight.w700,
+                                        color: AppTheme.statusGreen,
+                                      ),
+                                    ),
+                            );
+                          },
                         ),
                         const SizedBox(width: 12),
                         Expanded(

@@ -1,3 +1,4 @@
+import 'dart:io';
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -137,17 +138,26 @@ class _ChatsPageState extends State<ChatsPage> {
               // Header with Peer Avatar, Name & ID
               Row(
                 children: [
-                  CircleAvatar(
-                    radius: 22,
-                    backgroundColor: const Color(0x260D6EFD),
-                    child: Text(
-                      _initialsFor(peerName),
-                      style: const TextStyle(
-                        fontSize: 15,
-                        fontWeight: FontWeight.w800,
-                        color: Color(0xFF60A5FA),
-                      ),
-                    ),
+                  Builder(
+                    builder: (_) {
+                      final dpPath = _p2p.getPeerAvatarPath(peerId) ?? '';
+                      final hasDp = dpPath.isNotEmpty && File(dpPath).existsSync();
+                      return CircleAvatar(
+                        radius: 22,
+                        backgroundColor: const Color(0x260D6EFD),
+                        backgroundImage: hasDp ? FileImage(File(dpPath)) : null,
+                        child: hasDp
+                            ? null
+                            : Text(
+                                _initialsFor(peerName),
+                                style: const TextStyle(
+                                  fontSize: 15,
+                                  fontWeight: FontWeight.w800,
+                                  color: Color(0xFF60A5FA),
+                                ),
+                              ),
+                      );
+                    },
                   ),
                   const SizedBox(width: 12),
                   Expanded(
@@ -952,28 +962,46 @@ class _ChatsPageState extends State<ChatsPage> {
                           ),
                           child: Row(
                             children: [
-                              CircleAvatar(
-                                radius: 23,
-                                backgroundColor: isProject
-                                    ? const Color(0x26A855F7)
-                                    : (isGroup
-                                        ? const Color(0x2622C55E)
-                                        : const Color(0x260D6EFD)),
-                                child: isProject
-                                    ? const Icon(Icons.folder_special_rounded,
-                                        color: Color(0xFFC084FC), size: 21)
-                                    : (isGroup
-                                        ? const Icon(Icons.groups_rounded,
-                                            color: AppTheme.statusGreen,
-                                            size: 21)
-                                        : Text(
-                                            _initialsFor(thread.peerName),
-                                            style: const TextStyle(
-                                              fontSize: 15,
-                                              fontWeight: FontWeight.w800,
-                                              color: Color(0xFF60A5FA),
-                                            ),
-                                          )),
+                              Builder(
+                                builder: (_) {
+                                  final dpPath = (!isProject && !isGroup)
+                                      ? (_p2p.getPeerAvatarPath(thread.peerId) ?? '')
+                                      : '';
+                                  final hasDp =
+                                      dpPath.isNotEmpty && File(dpPath).existsSync();
+                                  return CircleAvatar(
+                                    radius: 23,
+                                    backgroundColor: isProject
+                                        ? const Color(0x26A855F7)
+                                        : (isGroup
+                                            ? const Color(0x2622C55E)
+                                            : const Color(0x260D6EFD)),
+                                    backgroundImage:
+                                        hasDp ? FileImage(File(dpPath)) : null,
+                                    child: hasDp
+                                        ? null
+                                        : (isProject
+                                            ? const Icon(
+                                                Icons.folder_special_rounded,
+                                                color: Color(0xFFC084FC),
+                                                size: 21)
+                                            : (isGroup
+                                                ? const Icon(
+                                                    Icons.groups_rounded,
+                                                    color: AppTheme.statusGreen,
+                                                    size: 21)
+                                                : Text(
+                                                    _initialsFor(
+                                                        thread.peerName),
+                                                    style: const TextStyle(
+                                                      fontSize: 15,
+                                                      fontWeight:
+                                                          FontWeight.w800,
+                                                      color: Color(0xFF60A5FA),
+                                                    ),
+                                                  ))),
+                                  );
+                                },
                               ),
                               const SizedBox(width: 12),
                               Expanded(
