@@ -7,6 +7,7 @@ import 'package:flutter_pcm_sound/flutter_pcm_sound.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:record/record.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import '../../core/airlink_crypto.dart';
 import '../../core/identity_manager.dart';
 import 'notification_service.dart';
 import 'sonar_ping_service.dart';
@@ -852,7 +853,7 @@ class P2PService extends ChangeNotifier {
             threadName: sName,
             senderName: sName,
             senderAirId: tid,
-            text: decoded['text'] as String? ?? '',
+            text: AirLinkCrypto.decryptText(decoded['text'] as String? ?? '', IdentityManager.airLinkId, tid),
             timestamp: DateTime.tryParse(decoded['timestamp'] as String? ?? '') ??
                 DateTime.now(),
             isMe: false,
@@ -1149,7 +1150,7 @@ class P2PService extends ChangeNotifier {
         'senderName': IdentityManager.deviceName,
         'senderAirId': IdentityManager.airLinkId,
         'targetAirId': msg.threadId,
-        'text': msg.text,
+        'text': AirLinkCrypto.encryptText(msg.text, IdentityManager.airLinkId, msg.threadId),
         'timestamp': msg.timestamp.toIso8601String(),
         'ttl': 3,
       });
@@ -1189,7 +1190,7 @@ class P2PService extends ChangeNotifier {
       'senderName': IdentityManager.deviceName,
       'senderAirId': IdentityManager.airLinkId,
       'targetAirId': cleanPeerId,
-      'text': trimmed,
+      'text': AirLinkCrypto.encryptText(trimmed, IdentityManager.airLinkId, cleanPeerId),
       'timestamp': now.toIso8601String(),
       'ttl': 3,
     });
