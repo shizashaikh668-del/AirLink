@@ -66,6 +66,8 @@ class P2PService extends ChangeNotifier {
   final Set<String> _announcedRadarAddresses = {};
   final Set<String> _notifiedSessionKeys = {};
   final Set<String> _pausedTaskIds = {};
+  final Set<String> _relayedMessageIds = {};
+  final Map<String, String> _peerStreamIps = {}; // peerId -> streamIp
 
   void pauseTransfer(String taskId) {
     _pausedTaskIds.add(taskId);
@@ -754,6 +756,7 @@ class P2PService extends ChangeNotifier {
 
           if (streamIp.isNotEmpty) {
             _remoteStreamIp = streamIp;
+            if (remoteId.isNotEmpty) _peerStreamIps[remoteId] = streamIp;
           } else if (!_isHosting) {
             _remoteStreamIp = '192.168.49.1';
           }
@@ -868,8 +871,17 @@ class P2PService extends ChangeNotifier {
             playAlertSound: true,
           ));
 
-          if (isHostMode && _host != null && _groupClients.length > 1) {
-            await _host!.broadcastText(rawText);
+          final currentTtl = (decoded['ttl'] as num? ?? 1).toInt();
+          if (currentTtl > 1 && _relayedMessageIds.add(msgId)) {
+            final relayPayload = jsonEncode({
+              ...decoded,
+              'ttl': currentTtl - 1,
+            });
+            if (isHostMode && _host != null && _groupClients.length > 1) {
+              await _host!.broadcastText(relayPayload);
+            } else if (!isHostMode && _client != null && _client!.isConnected && _groupClients.length > 1) {
+              await _client!.broadcastText(relayPayload);
+            }
           }
           return;
         }
@@ -1127,6 +1139,7 @@ class P2PService extends ChangeNotifier {
         'targetAirId': msg.threadId,
         'text': msg.text,
         'timestamp': msg.timestamp.toIso8601String(),
+        'ttl': 3,
       });
       try {
         await _sendRawPacket(payload);
@@ -1166,6 +1179,7 @@ class P2PService extends ChangeNotifier {
       'targetAirId': cleanPeerId,
       'text': trimmed,
       'timestamp': now.toIso8601String(),
+      'ttl': 3,
     });
 
     String deliveryStatus = 'pending';
