@@ -59,4 +59,36 @@ class NotificationService {
       debugPrint('NotificationService show error: $e');
     }
   }
+
+  static Future<void> showTransferProgress({
+    required int id,
+    required String title,
+    required String body,
+    required int progressPercent,
+  }) async {
+    if (!isEnabled || !Platform.isAndroid) return;
+    try {
+      await _channel.invokeMethod('showProgress', {
+        'id': id,
+        'title': title,
+        'body': body,
+        'progress': progressPercent.clamp(0, 100),
+        'max': 100,
+      });
+    } catch (_) {}
+  }
+
+  static Future<void> cancelNotification(int id) async {
+    if (!Platform.isAndroid) return;
+    try {
+      await _channel.invokeMethod('cancelNotification', {'id': id});
+    } catch (_) {}
+  }
+
+  static Future<void> setWakeLock(bool enable) async {
+    if (!Platform.isAndroid) return;
+    try {
+      await _channel.invokeMethod('setWakeLock', {'enable': enable});
+    } catch (_) {}
+  }
 }

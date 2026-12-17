@@ -7,6 +7,7 @@ import android.webkit.WebViewClient
 
 import android.media.AudioAttributes
 import android.media.RingtoneManager
+import android.os.PowerManager
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -76,20 +77,87 @@ class MainActivity : FlutterActivity() {
             }
         }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, NOTIF_CHANNEL).setMethodCallHandler { call, result ->
-            if (call.method == "showNotification") {
-                val id = call.argument<Int>("id") ?: (System.currentTimeMillis() % 100000).toInt()
-                val title = call.argument<String>("title") ?: "AirLink"
-                val body = call.argument<String>("body") ?: ""
-                try {
-                    showSystemNotification(id, title, body)
-                    result.success(true)
-                } catch (e: Exception) {
-                    result.error("NOTIF_FAILED", e.message, null)
+            when (call.method) {
+                "showNotification" -> {
+                    val id = call.argument<Int>("id") ?: (System.currentTimeMillis() % 100000).toInt()
+                    val title = call.argument<String>("title") ?: "AirLink"
+                    val body = call.argument<String>("body") ?: ""
+                    try {
+                        showSystemNotification(id, title, body)
+                        result.success(true)
+                    } catch (e: Exception) {
+                        result.error("NOTIF_FAILED", e.message, null)
+                    }
                 }
-            } else {
-                result.notImplemented()
+                "showProgress" -> {
+                    val id = call.argument<Int>("id") ?: 8801
+                    val title = call.argument<String>("title") ?: "AirLink Transfer"
+                    val body = call.argument<String>("body") ?: ""
+                    val progress = call.argument<Int>("progress") ?: 0
+                    val max = call.argument<Int>("max") ?: 100
+                    showProgressNotification(id, title, body, progress, max)
+                    result.success(true)
+                }
+                "cancelNotification" -> {
+                    val id = call.argument<Int>("id") ?: 8801
+                    cancelNotification(id)
+                    result.success(true)
+                }
+                "setWakeLock" -> {
+                    val enable = call.argument<Boolean>("enable") ?: false
+                    setWakeLock(enable)
+                    result.success(true)
+                }
+                else -> result.notImplemented()
             }
         }
+    }
+
+        private var transferWakeLock: PowerManager.WakeLock? = null
+
+    private fun setWakeLock(enable: Boolean) {
+        try {
+            if (enable) {
+                if (transferWakeLock == null) {
+                    val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
+                    transferWakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "AirLink::TransferWakeLock")
+                }
+                if (transferWakeLock?.isHeld == false) {
+                    transferWakeLock?.acquire(60 * 60 * 1000L) // Max 1 hour safety timeout
+                }
+            } else {
+                if (transferWakeLock?.isHeld == true) {
+                    transferWakeLock?.release()
+                }
+            }
+        } catch (_: Exception) {}
+    }
+
+    private fun showProgressNotification(id: Int, title: String, body: String, progress: Int, max: Int) {
+        val launchIntent = Intent(this, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        }
+        val pendingIntent = PendingIntent.getActivity(
+            this, id, launchIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val builder = NotificationCompat.Builder(this, CHANNEL_ID)
+            .setSmallIcon(R.mipmap.ic_launcher)
+            .setContentTitle(title)
+            .setContentText(body)
+            .setOnlyAlertOnce(true)
+            .setOngoing(progress < max)
+            .setProgress(max, progress, max <= 0)
+            .setPriority(NotificationCompat.PRIORITY_LOW)
+            .setContentIntent(pendingIntent)
+
+        val manager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        manager.notify(id, builder.build())
+    }
+
+    private fun cancelNotification(id: Int) {
+        val manager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        manager.cancel(id)
     }
 
     private fun createNotificationChannel() {

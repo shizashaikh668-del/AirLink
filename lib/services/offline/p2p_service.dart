@@ -1360,6 +1360,7 @@ class P2PService extends ChangeNotifier {
             lastSpeedBytes = receivedBytes;
             stopwatch.reset();
             task.progress = (receivedBytes / expectedBytes).clamp(0.0, 1.0);
+            unawaited(NotificationService.showTransferProgress(id: 8801, title: 'Receiving $fileName', body: '${(task.progress * 100).toStringAsFixed(0)}% • ${task.speedMBps.toStringAsFixed(1)} MB/s', progressPercent: (task.progress * 100).round()));
             notifyListeners();
           }
         }
@@ -1460,6 +1461,7 @@ class P2PService extends ChangeNotifier {
           stopwatch.reset();
           task.progress = (sentBytes / task.totalBytes).clamp(0.0, 1.0);
           task.status = 'Sending (${task.speedMBps.toStringAsFixed(1)} MB/s)...';
+          unawaited(NotificationService.showTransferProgress(id: 8802, title: 'Sending ${task.fileName}', body: '${(task.progress * 100).toStringAsFixed(0)}% • ${task.speedMBps.toStringAsFixed(1)} MB/s', progressPercent: (task.progress * 100).round()));
           notifyListeners();
         }
       }
@@ -1501,8 +1503,11 @@ class P2PService extends ChangeNotifier {
       );
       _activeTasks.insert(0, task);
       notifyListeners();
+      unawaited(NotificationService.setWakeLock(true));
 
       final streamedFast = await _streamSingleFileOverFastTcp(file, task);
+      unawaited(NotificationService.setWakeLock(false));
+      unawaited(NotificationService.cancelNotification(8802));
       if (streamedFast) {
         sentCount++;
         task.progress = 1.0;
