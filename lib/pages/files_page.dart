@@ -25,6 +25,7 @@ class AirLinkNote {
   final bool isFavorite;
   final String lockPin;
   final bool isHtmlCode;
+  final String drawingJson;
   final DateTime updatedAt;
 
   AirLinkNote({
@@ -50,6 +51,7 @@ class AirLinkNote {
     this.isFavorite = false,
     this.lockPin = '',
     this.isHtmlCode = false,
+    this.drawingJson = '',
     required this.updatedAt,
   });
 
@@ -71,6 +73,7 @@ class AirLinkNote {
     bool? isFavorite,
     String? lockPin,
     bool? isHtmlCode,
+    String? drawingJson,
     DateTime? updatedAt,
   }) {
     return AirLinkNote(
@@ -90,6 +93,7 @@ class AirLinkNote {
       isFavorite: isFavorite ?? this.isFavorite,
       lockPin: lockPin ?? this.lockPin,
       isHtmlCode: isHtmlCode ?? this.isHtmlCode,
+      drawingJson: drawingJson ?? this.drawingJson,
       updatedAt: updatedAt ?? this.updatedAt,
     );
   }
@@ -111,6 +115,7 @@ class AirLinkNote {
         'isFavorite': isFavorite,
         'lockPin': lockPin,
         'isHtmlCode': isHtmlCode,
+        'drawingJson': drawingJson,
         'updatedAt': updatedAt.toIso8601String(),
       };
 
@@ -156,6 +161,7 @@ class AirLinkNote {
       isFavorite: json['isFavorite'] as bool? ?? false,
       lockPin: json['lockPin'] as String? ?? '',
       isHtmlCode: json['isHtmlCode'] as bool? ?? false,
+      drawingJson: json['drawingJson'] as String? ?? '',
       updatedAt: DateTime.tryParse(json['updatedAt'] as String? ?? '') ??
           DateTime.now(),
     );
@@ -1535,6 +1541,26 @@ class _SketchStroke {
     required this.color,
     required this.strokeWidth,
   });
+
+  Map<String, dynamic> toJson() => {
+        'color': color.toARGB32(),
+        'width': strokeWidth,
+        'pts': points.map((p) => [p.dx, p.dy]).toList(),
+      };
+
+  factory _SketchStroke.fromJson(Map<String, dynamic> json) {
+    final rawPts = json['pts'] as List<dynamic>? ?? const [];
+    return _SketchStroke(
+      color: Color((json['color'] as num? ?? 0xFFF8FAFC).toInt()),
+      strokeWidth: (json['width'] as num? ?? 3.0).toDouble(),
+      points: rawPts
+          .map((e) => Offset(
+                ((e as List<dynamic>)[0] as num).toDouble(),
+                (e[1] as num).toDouble(),
+              ))
+          .toList(),
+    );
+  }
 }
 
 class _SketchPainter extends CustomPainter {
@@ -1637,6 +1663,15 @@ class _SamsungStyleNoteEditorPageState
   @override
   void initState() {
     super.initState();
+    final savedDrawing = widget.existingNote?.drawingJson ?? '';
+    if (savedDrawing.isNotEmpty) {
+      try {
+        final decoded = jsonDecode(savedDrawing) as List<dynamic>;
+        _strokes.addAll(
+          decoded.map((e) => _SketchStroke.fromJson(e as Map<String, dynamic>)),
+        );
+      } catch (_) {}
+    }
     _noteId = widget.existingNote?.id ??
         DateTime.now().millisecondsSinceEpoch.toString();
     _titleCtrl =
